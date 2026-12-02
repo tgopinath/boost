@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BOOST Mobile</title>
+<script>
+  // On a real phone, skip the frame and open the game itself.
+  if (matchMedia("(max-width: 600px)").matches) location.replace("https://boost-card-game.vercel.app/" + location.hash);
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,700&display=swap">
+<style>
+:root{--bg:#F4F3EF;--ink:#14151C;--muted:#575A6B;--accent:#7a3cc9;--frame:#17113a}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b0d18;--ink:#EEF1FF;--muted:#A9AECB;--accent:#ffcf3f;--frame:#000}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(60% 50% at 80% 10%,#F1E2FF,transparent 70%),radial-gradient(50% 50% at 10% 90%,#FFE6B8,transparent 70%),var(--bg);color:var(--ink);font:16px/1.5 "DM Sans",system-ui,sans-serif;display:grid;place-items:center;padding:24px 16px}
+@media (prefers-color-scheme:dark){body{background:var(--bg)}}
+.stage{display:flex;gap:56px;align-items:center;justify-content:center;flex-wrap:wrap;max-width:1000px}
+.copy{max-width:340px;display:grid;gap:14px}
+.copy .k{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--accent)}
+.copy h1{margin:0;font:800 40px/1.05 "Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.01em}
+.copy h1 em{color:var(--accent)}
+.copy p{margin:0;color:var(--muted)}
+.copy ul{margin:0;padding-left:18px;color:var(--muted);display:grid;gap:6px}
+.copy a{color:var(--accent);font-weight:600}
+.phone{width:390px;height:844px;max-height:calc(100vh - 48px);aspect-ratio:390/844;border-radius:54px;padding:12px;background:var(--frame);box-shadow:0 40px 80px -30px rgba(13,16,32,.5),inset 0 0 0 2px #2a2f4a;position:relative;flex:none}
+.phone iframe{width:100%;height:100%;border:0;border-radius:42px;background:#17113a;display:block}
+@media (max-height:900px){.phone{height:calc(100vh - 48px);width:auto}}
+@media (max-width:820px){.copy{display:none}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="copy">
+    <span class="k">Mobile game</span>
+    <h1><em>BOOST</em> on a phone</h1>
+    <p>A pass-left party card game. Everyone holds four cards and passes one to the left each round. The first to hold all four cards of one group taps BOOST and wins.</p>
+    <ul>
+      <li>Any content can be a card: emoji, photos, words or abstract patterns, each in four visual styles.</li>
+      <li>13 built-in categories, mixed decks, and a deck builder for your own groups and pictures.</li>
+      <li>Pass-and-play on one phone, with relaxed, normal or fast bots.</li>
+    </ul>
+    <p><a href="https://boost-card-game.vercel.app" target="_blank" rel="noopener">Open the live game ↗</a></p>
+  </div>
+  <div class="phone"><iframe src="https://boost-card-game.vercel.app/" title="BOOST card game on a phone"></iframe></div>
+</div>
+</body>
+</html>
