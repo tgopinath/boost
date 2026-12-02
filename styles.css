@@ -467,3 +467,29 @@ textarea.input { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ============================================================ online */
+.home-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.center-main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: calc(32px + var(--safe-t)) 24px calc(32px + var(--safe-b)); text-align: center; }
+.msg-title { font-size: 28px; }
+.panel.center { align-items: center; text-align: center; }
+.bar-bottom.one { grid-template-columns: 1fr; }
+.room-code { display: flex; justify-content: center; gap: 6px; margin: 4px 0; }
+.room-code span {
+  width: clamp(44px, 13vw, 56px); aspect-ratio: 4 / 5; display: grid; place-items: center;
+  border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line-2);
+  font: 800 clamp(26px, 8vw, 34px)/1 var(--font-display); color: var(--accent);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .08) inset;
+}
+.code-input { font: 800 26px var(--font-display); letter-spacing: .3em; text-align: center; text-transform: uppercase; }
+.lobby-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lobby-seat { display: grid; grid-template-columns: 36px 1fr auto 36px; gap: 10px; align-items: center; min-height: 44px; }
+.lobby-seat .icon-btn { width: 36px; height: 36px; font-size: 16px; }
+.lobby-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby-name small { color: var(--muted); font-weight: 500; }
+.lobby-tag { font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 99px; background: var(--bg-2); }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); animation: dot 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; }
+.dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 40% { transform: translateY(-6px); background: var(--accent); } }

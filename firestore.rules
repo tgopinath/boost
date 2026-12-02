@@ -1,0 +1,70 @@
+rules_version = '2';
+// Rules for the shared "gopinath-apps" Firebase project.
+// The users/{uid} block is the existing Kolam rule, unchanged. The boostRooms block is BOOST's.
+// Paste this whole file into Firebase console → Firestore → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Kolam apps: each signed-in user reads and writes only their own data.
+    match /users/{uid}/{rest=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // ── BOOST online rooms. Players sign in anonymously; the host's browser referees.
+    match /boostRooms/{code} {
+      function signedIn() { return request.auth != null; }
+      function room() { return get(/databases/$(database)/documents/boostRooms/$(code)).data; }
+      function isHost() { return signedIn() && room().hostUid == request.auth.uid; }
+      function isPlayer() {
+        return signedIn() && exists(/databases/$(database)/documents/boostRooms/$(code)/players/$(request.auth.uid));
+      }
+
+      // Anyone signed in who knows the code can see the room (seats, round, who's ready).
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && code.matches('^[A-HJ-NP-Z2-9]{5}$')
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'lobby';
+      allow update: if signedIn() && resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostUid == resource.data.hostUid;
+      allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
+
+      // "I'm in this room": a player writes only their own entry, and only between games.
+      match /players/{uid} {
+        allow read: if signedIn();
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && room().status in ['lobby', 'over']
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 16;
+        allow delete: if signedIn() && (request.auth.uid == uid || isHost());
+      }
+
+      // Private hands: only that player and the host can read; only the host deals.
+      match /hands/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || isHost());
+        allow write: if isHost();
+      }
+
+      // Picks and BOOST calls: a player writes only their own; only the host reads them.
+      match /moves/{uid} {
+        allow read: if signedIn() && (request.auth.uid == uid || isHost());
+        allow create, update: if isPlayer() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['gameId', 'round', 'pick', 'boost', 'at'])
+          && request.resource.data.boost is bool;
+        allow delete: if signedIn() && (request.auth.uid == uid || isHost());
+      }
+
+      // Every hand, made public by the host once someone has won.
+      match /reveal/{seat} {
+        allow read: if signedIn();
+        allow write: if isHost();
+      }
+    }
+
+    // ── Everything else stays closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
