@@ -36,4 +36,7 @@ export const HOW_TO_PLAY = `
     <li><b>Four of a kind.</b> Every matching group has exactly four cards. They can look different — a photo, a sticker, a word — but they belong together.</li>
     <li><b>Pass left.</b> Each round, everyone picks one card and passes it to the player on their left at the same time. You get one from your right.</li>
     <li><b>Shout BOOST.</b> When all four of your cards are from the same group, the BOOST button lights up. Tap it before anyone else does.</li>
-  </ol>`;
+    <li><b>Beat the clock.</b> Each game has a set number of rounds. If nobody calls BOOST by the last one, it's a draw.</li>
+    <li><b>Score points.</b> A BOOST is worth 10 points on Easy, 20 on Medium and 30 on Hard, plus 1 for every round left.</li>
+  </ol>
+  <p class="hint"><b>Easy</b> suggests the card to pass. <b>Medium</b> shows the match meter. <b>Hard</b> has quick bots, no meter, no BOOST glow and 12 seconds a turn. If time runs out, a random card is passed for you.</p>`;

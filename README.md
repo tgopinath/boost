@@ -25,6 +25,22 @@ Cards can show any content. A card is data:
 
 Each matching group always makes exactly **4 cards**. If a group has fewer than four items, the items repeat, each with a new style and theme. N players get N groups, so 4 × N cards, dealt randomly, four each. The deal is redone if anyone starts with a BOOST.
 
+## Difficulty, rounds and points
+
+The host picks **Easy**, **Medium** or **Hard** in room setup. All three levels are defined in `src/engine/difficulty.js`.
+
+| | Easy | Medium | Hard |
+|---|---|---|---|
+| Bots | slow, often pass a random card | fair | quick, rarely slip |
+| Help | the card to pass glows, plus the match meter | match meter | no meter, BOOST doesn't glow |
+| Turn clock | none | none | 12 s on one device, 15 s online. When it runs out, a random card is passed |
+| Rounds (N players) | 10 + 4N | 8 + 3N | 6 + 2N |
+| BOOST points | 10 + rounds left | 20 + rounds left | 30 + rounds left |
+
+Nobody passes in the last round. If no one calls BOOST in it, the game is a draw. Points are kept per player name on the device, and per person for the life of an online room.
+
+The middle of the table always shows who your card goes to and how many rounds are left.
+
 ## Where things live
 
 - `src/cards/registry.js` holds the two extension points: `registerFormat()` and `registerCategory()`

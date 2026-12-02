@@ -19,7 +19,8 @@ export function groupCounts(hand) {
 export const bestSet = (hand) => Math.max(0, ...groupCounts(hand).values());
 
 export class BoostGame {
-  constructor({ players, cards, rng = Math.random }) {
+  /** maxRounds: the game is a draw if nobody has called BOOST by the end of that round (0 = no limit). */
+  constructor({ players, cards, rng = Math.random, maxRounds = 0 }) {
     if (cards.length !== players.length * HAND_SIZE) {
       throw new Error(`Deck needs ${players.length * HAND_SIZE} cards, got ${cards.length}`);
     }
@@ -28,6 +29,8 @@ export class BoostGame {
     this.round = 1;
     this.phase = 'select';
     this.winner = null;
+    this.draw = false;
+    this.maxRounds = maxRounds;
     this.deal(cards);
   }
 
@@ -54,9 +57,20 @@ export class BoostGame {
 
   get allPicked() { return this.players.every((p) => p.pick); }
 
+  /** In the last round nobody passes: once everyone has picked, the game ends. */
+  get isLastRound() { return this.maxRounds > 0 && this.round >= this.maxRounds; }
+  get roundsLeft() { return this.maxRounds > 0 ? Math.max(0, this.maxRounds - this.round + 1) : Infinity; }
+
+  endInDraw() {
+    if (this.phase === 'over') return false;
+    this.phase = 'over';
+    this.draw = true;
+    return true;
+  }
+
   /** Everyone passes their picked card to the left at the same time. */
   pass() {
-    if (this.phase !== 'select' || !this.allPicked) return false;
+    if (this.phase !== 'select' || !this.allPicked || this.isLastRound) return false;
     const n = this.players.length;
     const outgoing = this.players.map((p) => p.hand.find((c) => c.id === p.pick));
     this.players.forEach((p, i) => {

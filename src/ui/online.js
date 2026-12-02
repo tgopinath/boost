@@ -8,7 +8,10 @@ import { getStore, explain } from '../online/store.js';
 import {
   roomPath, handPath, movePath, revealPath, joinRoom, leaveRoom, normalizeCode, isValidCode, joinLink, CODE_LENGTH,
 } from '../online/rooms.js';
-import { tableHTML, statusText, splashHTML, seatHue } from './table-view.js';
+import { tableHTML, statusText, splashHTML, drawSplashHTML, scoreboardHTML, seatHue } from './table-view.js';
+import { getDifficulty } from '../engine/difficulty.js';
+import { suggestPass } from '../engine/bots.js';
+import { scoreKey } from '../online/host.js';
 import { openModal, HOW_TO_PLAY } from './modal.js';
 import { load, save } from '../storage.js';
 import { esc, initial } from '../util.js';
@@ -171,6 +174,9 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
   let reveal = [];
   let closed = false;
   let splashTimer = null;
+  let turnStart = performance.now(); // when this round's hand reached us (Hard mode's clock)
+  const hinter = { hand: [], hintTarget: null };
+  const pointsOf = (seat) => (seat ? room.scores?.[scoreKey(seat)] || 0 : 0);
 
   const unsubs = [
     store.watchDoc(roomPath(code), onRoom, onError),
@@ -178,6 +184,7 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     store.watchCol(`${roomPath(code)}/reveal`, (rows) => { reveal = rows.map((r) => r.data); if (view === 'result') render(); }, onError),
   ];
   const tick = setInterval(() => render(), 5000);
+  let clock = null; // re-render when the turn clock runs out
 
   function exit(next) {
     if (closed) return;
@@ -185,6 +192,7 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     unsubs.forEach((u) => u());
     clearInterval(tick);
     clearTimeout(splashTimer);
+    clearTimeout(clock);
     el.removeEventListener('click', onClick);
     next?.();
   }
@@ -223,6 +231,10 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
       lastRound = h.round;
       selected = null;
       pending = null;
+      turnStart = performance.now();
+      clearTimeout(clock);
+      const ms = getDifficulty(room?.difficulty).turnMs ? getDifficulty(room?.difficulty).onlineTurnMs : 0;
+      if (ms) clock = setTimeout(render, ms + 50);
     }
     render();
   }
@@ -246,15 +258,30 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     const pickedId = pending && pending.round === room.round ? pending.cardId : null;
     const eligible = dealt && canBoost(cards) && !ended && boostSent !== room.round;
     const stale = performance.now() - lastBeat > STALE_MS;
+    const level = getDifficulty(room.difficulty);
+    const isLast = !!room.maxRounds && room.round >= room.maxRounds;
+    hinter.hand = cards;
+    const hintId = level.hint && dealt && !picked && !eligible && !ended && !passing ? suggestPass(hinter) : null;
+    const turnMs = level.turnMs ? level.onlineTurnMs : 0;
+    const elapsed = performance.now() - turnStart;
+    const timer = turnMs && dealt && !picked && !ended && !passing && !canBoost(cards) && elapsed < turnMs
+      ? { ms: turnMs, elapsed } : null;
     const others = Array.from({ length: n - 1 }, (_, k) => (my + k + 1) % n).map((i) => ({
-      name: seats[i].name, seat: i, ready: !!room.ready?.[i],
+      name: seats[i].name, seat: i, ready: !!room.ready?.[i], points: pointsOf(seats[i]),
       tag: seats[i].isBot ? '' : seats[i].uid === room.hostUid ? 'host' : '',
       isTo: i === (my + 1) % n, isFrom: i === (my - 1 + n) % n && n > 2,
     }));
     const winner = room.winner;
     el.innerHTML = tableHTML({
       round: room.round,
-      subtitle: `Room ${code} · ${room.deckLabel || 'BOOST'}`,
+      maxRounds: room.maxRounds || 0,
+      lastRound: isLast,
+      next: { name: to.name, seat: (my + 1) % n, tag: to.isBot ? 'bot' : to.uid === room.hostUid ? 'host' : '', points: pointsOf(to) },
+      myPoints: pointsOf(seats[my]),
+      meter: level.meter,
+      cue: level.cue,
+      timer,
+      subtitle: `Room ${code} · ${level.label} · ${room.deckLabel || 'BOOST'}`,
       others,
       hand: cards,
       classFor: (c) => {
@@ -262,6 +289,7 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
         if (pickedId === c.id) cls.push('is-picked', 'is-locked', passing ? 'is-leaving' : '');
         else if (selected === c.id) cls.push('is-picked');
         if (hand?.received === c.id) cls.push('is-new', animateIn ? 'anim-in' : '');
+        if (hintId === c.id && selected !== c.id) cls.push('is-hint');
         return cls.join(' ');
       },
       selected,
@@ -271,10 +299,12 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
       best: bestSet(cards),
       status: !dealt && !ended ? 'Dealing…'
         : boostSent === room.round && !ended ? 'BOOST called…'
-        : statusText({ ended, passing, eligible, picked, selected, toName: to.name }),
+        : hintId && !selected ? `Tip: pass the glowing card to ${to.name}`
+        : statusText({ ended, passing, eligible, picked, selected, toName: to.name, cue: level.cue, lastRound: isLast }),
       toName: to.name,
       handLabel: '',
-      overlay: (view === 'splash' && winner ? splashHTML(winner.name, winner.title, winner.uid === me) : '') +
+      overlay: (view === 'splash' && room.draw ? drawSplashHTML()
+        : view === 'splash' && winner ? splashHTML(winner.name, winner.title, winner.uid === me) : '') +
         (stale && !host ? `<div class="overlay handoff"><div class="handoff-card"><h2>Host offline</h2>
           <p>${esc(seats[0].name)} hasn't been seen for a while. The game continues if they come back.</p>
           <button class="btn" data-act="quit">Leave room</button></div></div>` : ''),
@@ -287,16 +317,23 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     const mine = reveal.filter((r) => r.gameId === room.gameId).sort((a, b) => a.seat - b.seat);
     const win = mine.find((r) => r.seat === w?.seat);
     const iWon = w?.uid === me;
+    const level = getDifficulty(room.difficulty);
+    const board = scoreboardHTML(room.seats
+      .map((s, i) => ({ name: s.name, me: s.uid === me, points: pointsOf(s), gained: w && i === w.seat ? w.points || 0 : 0 }))
+      .sort((a, b) => b.points - a.points), { title: 'Room points' });
     el.innerHTML = `
     <div class="screen result">
       ${iWon ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (_, i) =>
         `<i style="--x:${(i * 37) % 100};--d:${(i % 7) * 0.12}s;--h:${(i * 47) % 360}"></i>`).join('')}</div>` : ''}
       <main class="result-main">
-        <p class="eyebrow">Room ${esc(code)} · ${room.round - 1} pass${room.round === 2 ? '' : 'es'}</p>
-        <h1 class="result-title">${iWon ? 'You win!' : `${esc(w?.name || 'Someone')} got there first`}</h1>
-        <p class="lede">All four cards from the <b>${esc(w?.title || '')}</b> group${w?.categoryLabel ? ` · ${esc(w.categoryLabel)}` : ''}</p>
-        <div class="result-hand">${(win?.cards || []).map((c, i) => cardHTML(c, { className: 'flip-in', style: `--i:${i}` })).join('')}</div>
-        <section class="others"><h2>Everyone else</h2>
+        <p class="eyebrow">Room ${esc(code)} · ${level.label} · ${room.round - 1} pass${room.round === 2 ? '' : 'es'}</p>
+        <h1 class="result-title">${room.draw ? 'Out of rounds' : iWon ? 'You win!' : `${esc(w?.name || 'Someone')} got there first`}</h1>
+        ${room.draw
+          ? `<p class="lede">Nobody collected four of a kind in ${room.maxRounds} rounds. It's a draw, so nobody scores.</p>`
+          : `<p class="lede">All four cards from the <b>${esc(w?.title || '')}</b> group${w?.categoryLabel ? ` · ${esc(w.categoryLabel)}` : ''}${w?.points ? ` · <b class="gain">+${w.points} points</b>` : ''}</p>
+        <div class="result-hand">${(win?.cards || []).map((c, i) => cardHTML(c, { className: 'flip-in', style: `--i:${i}` })).join('')}</div>`}
+        ${board}
+        <section class="others"><h2>${room.draw ? 'Final hands' : 'Everyone else'}</h2>
           ${mine.filter((r) => r.seat !== w?.seat).map((r) => `
             <div class="other-row"><span class="other-name">${esc(r.name)}${r.uid === me ? ' (you)' : ''}</span>
               <div class="other-cards">${r.cards.map((c) => cardHTML(c, { className: 'thumb' })).join('')}</div></div>`).join('')}

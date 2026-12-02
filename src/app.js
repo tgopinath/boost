@@ -14,6 +14,8 @@ import { getStore, explain } from './online/store.js';
 import { createRoom, normalizeCode, MAX_SEATS } from './online/rooms.js';
 import { RoomHost } from './online/host.js';
 import { load, save } from './storage.js';
+import { DIFFICULTY, DIFFICULTY_IDS, getDifficulty, boostPoints } from './engine/difficulty.js';
+import { scoreboardHTML } from './ui/table-view.js';
 import { esc, initial, shuffle } from './util.js';
 
 const MAX_PLAYERS = 8;
@@ -26,7 +28,7 @@ const DEFAULT_SETUP = {
   ],
   sources: ['animals'],
   customNames: '',
-  speed: 'normal',
+  difficulty: 'medium',
 };
 
 let root;
@@ -39,6 +41,8 @@ export function boot(el) {
   setup = { ...structuredClone(DEFAULT_SETUP), ...load('setup', {}) };
   if (!Array.isArray(setup.players) || setup.players.length < MIN_PLAYERS) setup.players = structuredClone(DEFAULT_SETUP.players);
   if (!Array.isArray(setup.sources)) setup.sources = ['animals'];
+  setup.difficulty = getDifficulty(setup.difficulty || setup.speed).id; // older saves had "speed"
+  delete setup.speed;
 
   // Join links look like ?room=ABCDE
   const params = new URLSearchParams(location.search);
@@ -62,6 +66,10 @@ function screen() {
 }
 
 const persist = () => save('setup', setup);
+
+/* Points on this device, kept across games, by player name. */
+const scoreKey = (name) => String(name).trim().toLowerCase();
+const loadScores = () => { const s = load('scores', {}); return s && typeof s === 'object' ? s : {}; };
 const players = () => (online ? online.host.seats : setup.players);
 const ctx = (list = players()) => ({ playerNames: list.map((p) => p.name.trim()).filter(Boolean), customNames: setup.customNames });
 
@@ -123,8 +131,8 @@ async function hostFlow() {
   const hostName = load('onlineName', '') || (local && local.toLowerCase() !== 'you' ? local : 'Host');
   try {
     const store = await getStore();
-    const code = await createRoom(store, { hostName, speed: setup.speed });
-    const host = new RoomHost(store, code, { hostName, speed: setup.speed });
+    const code = await createRoom(store, { hostName, difficulty: setup.difficulty });
+    const host = new RoomHost(store, code, { hostName, difficulty: setup.difficulty });
     online = { store, code, host };
     host.watchLobby(() => onSeatsChanged());
     setupScreen();
@@ -237,10 +245,11 @@ function setupScreen() {
       </section>
 
       <section class="panel">
-        <h2>Bot speed</h2>
-        <div class="seg wide" role="group" aria-label="Bot speed">
-          ${['relaxed', 'normal', 'fast'].map((s) => `<button type="button" data-speed="${s}" aria-pressed="${setup.speed === s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}
+        <h2>Difficulty</h2>
+        <div class="seg wide" role="group" aria-label="Difficulty">
+          ${DIFFICULTY_IDS.map((id) => `<button type="button" data-level="${id}" aria-pressed="${setup.difficulty === id}">${DIFFICULTY[id].label}</button>`).join('')}
         </div>
+        ${levelInfoHTML()}
       </section>
       <div id="summary"></div>
     </main>
@@ -268,6 +277,7 @@ function setupScreen() {
     const box = el.querySelector('#lobby-seats');
     if (!box || !el.isConnected) return;
     box.innerHTML = lobbySeatsHTML();
+    el.querySelector('.level-info')?.replaceWith(htmlNode(levelInfoHTML()));
     renderSummary();
   };
 
@@ -298,9 +308,9 @@ function setupScreen() {
       return online.host.removeSeat(+d.removeSeat);
     } else if (d.src) {
       setup.sources = setup.sources.includes(d.src) ? setup.sources.filter((s) => s !== d.src) : [...setup.sources, d.src];
-    } else if (d.speed) {
-      setup.speed = d.speed;
-      online?.host.setSpeed(d.speed);
+    } else if (d.level) {
+      setup.difficulty = d.level;
+      online?.host.setDifficulty(d.level);
     } else if (d.act === 'add') {
       const used = new Set(setup.players.map((p) => p.name.toLowerCase()));
       const name = BOT_NAMES.find((b) => !used.has(b.toLowerCase())) || `Player ${setup.players.length + 1}`;
@@ -327,6 +337,16 @@ function setupScreen() {
     persist();
     setupScreen();
   };
+}
+
+const htmlNode = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+
+function levelInfoHTML() {
+  const lv = getDifficulty(setup.difficulty);
+  const n = players().length;
+  return `<p class="hint level-info">${esc(lv.blurb)}<br>
+    <b>${lv.rounds(Math.max(n, MIN_PLAYERS))} rounds</b> for ${Math.max(n, MIN_PLAYERS)} players ·
+    a BOOST scores <b>${lv.points} points</b> plus 1 for each round left.</p>`;
 }
 
 function previewDeck() {
@@ -388,30 +408,48 @@ async function startGame(button) {
     setup: structuredClone(setup),
     deck,
     deckLabel: deckLabel(),
+    scores: loadScores(),
+    scoreKey,
     onFinish: resultScreen,
     onQuit: setupScreen,
   });
 }
 
-function resultScreen({ winner, game }) {
+function resultScreen({ winner, game, level }) {
   const el = screen();
-  const humanWon = !winner.isBot;
-  const lead = winner.hand[0];
   const passes = game.round - 1;
+  const scores = loadScores();
+  let gained = 0;
+  if (winner) {
+    gained = boostPoints(level.id, game.round, game.maxRounds);
+    scores[scoreKey(winner.name)] = (scores[scoreKey(winner.name)] || 0) + gained;
+    save('scores', scores);
+  }
+  const humanWon = winner && !winner.isBot;
+  const lead = winner?.hand[0];
   const confetti = humanWon
     ? `<div class="confetti" aria-hidden="true">${Array.from({ length: 36 }, (_, i) =>
         `<i style="--x:${(i * 37) % 100};--d:${(i % 7) * 0.12}s;--h:${(i * 47) % 360}"></i>`).join('')}</div>` : '';
+  const board = (showGain = true) => scoreboardHTML(game.players
+    .map((p) => ({ name: p.name, points: loadScores()[scoreKey(p.name)] || 0, gained: showGain && winner && p.id === winner.id ? gained : 0 }))
+    .sort((a, b) => b.points - a.points), { title: 'Points', resettable: true });
+  const title = !winner ? 'Out of rounds'
+    : !humanWon ? `${esc(winner.name)} got there first`
+    : winner.name.toLowerCase() === 'you' ? 'You win!' : `${esc(winner.name)} wins!`;
   el.innerHTML = `
   <div class="screen result">
     ${confetti}
     <main class="result-main">
-      <p class="eyebrow">${passes} pass${passes === 1 ? '' : 'es'}</p>
-      <h1 class="result-title">${esc(winner.name)} ${!humanWon ? 'got there first' : winner.name.toLowerCase() === 'you' ? 'win!' : 'wins!'}</h1>
-      <p class="lede">All four cards from the <b>${esc(lead.title)}</b> group${lead.categoryLabel ? ` · ${esc(lead.categoryLabel)}` : ''}</p>
-      <div class="result-hand">${winner.hand.map((c, i) => cardHTML(c, { className: 'flip-in', style: `--i:${i}` })).join('')}</div>
+      <p class="eyebrow">${level.label} · ${passes} pass${passes === 1 ? '' : 'es'}${winner ? ` · ${Math.max(0, game.maxRounds - game.round)} rounds to spare` : ''}</p>
+      <h1 class="result-title">${title}</h1>
+      ${winner
+        ? `<p class="lede">All four cards from the <b>${esc(lead.title)}</b> group${lead.categoryLabel ? ` · ${esc(lead.categoryLabel)}` : ''} · <b class="gain">+${gained} points</b></p>
+           <div class="result-hand">${winner.hand.map((c, i) => cardHTML(c, { className: 'flip-in', style: `--i:${i}` })).join('')}</div>`
+        : `<p class="lede">Nobody collected four of a kind in ${game.maxRounds} rounds. It's a draw, so nobody scores.</p>`}
+      <div id="board">${board()}</div>
       <section class="others">
-        <h2>Everyone else</h2>
-        ${game.players.filter((p) => p.id !== winner.id).map((p) => `
+        <h2>${winner ? 'Everyone else' : 'Final hands'}</h2>
+        ${game.players.filter((p) => p.id !== winner?.id).map((p) => `
           <div class="other-row"><span class="other-name">${esc(p.name)}</span>
             <div class="other-cards">${p.hand.map((c) => cardHTML(c, { className: 'thumb' })).join('')}</div></div>`).join('')}
       </section>
@@ -425,5 +463,9 @@ function resultScreen({ winner, game }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'again') startGame(e.target);
     else if (act === 'setup') setupScreen();
+    else if (act === 'reset-scores' && confirm('Reset everyone\'s points to 0?')) {
+      save('scores', {});
+      el.querySelector('#board').innerHTML = board(false);
+    }
   };
 }

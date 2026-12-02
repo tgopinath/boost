@@ -2,7 +2,8 @@
 //
 //   boostRooms/{CODE}                public room doc, written by the host only
 //     { code, hostUid, status: lobby|playing|over|closed, seats:[{uid,name,isBot}],
-//       gameId, round, ready:{seat:true}, passing, winner, deckLabel, cardCount, heartbeat }
+//       gameId, round, maxRounds, difficulty, ready:{seat:true}, passing, winner, draw,
+//       scores:{uid or bot:Name → points}, deckLabel, cardCount, heartbeat }
 //   boostRooms/{CODE}/players/{uid}  "I'm in this lobby", written by that player
 //   boostRooms/{CODE}/hands/{uid}    that player's four cards, written by the host,
 //                                    readable only by that player and the host
@@ -32,7 +33,7 @@ function newCode() {
 
 export const joinLink = (code) => `${location.origin}${location.pathname}?room=${code}`;
 
-export async function createRoom(store, { hostName, speed }) {
+export async function createRoom(store, { hostName, difficulty }) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const code = newCode();
     if (await store.get(roomPath(code))) continue; // taken, try another
@@ -41,7 +42,7 @@ export async function createRoom(store, { hostName, speed }) {
       code, hostUid: store.uid, status: 'lobby', createdAt: now, heartbeat: now,
       seats: [{ uid: store.uid, name: hostName, isBot: false }],
       gameId: 0, round: 0, ready: {}, passing: false, winner: null,
-      deckLabel: '', cardCount: 0, speed,
+      deckLabel: '', cardCount: 0, difficulty, maxRounds: 0, scores: {},
     });
     await store.set(playerPath(code, store.uid), { name: hostName, joinedAt: now });
     return code;

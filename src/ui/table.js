@@ -1,19 +1,24 @@
 // The play table on one device: one or more humans (pass-and-play) plus bots.
 
 import { BoostGame, canBoost, bestSet } from '../engine/game.js';
-import { botPick, REACTION } from '../engine/bots.js';
+import { botPick, suggestPass } from '../engine/bots.js';
 import { Timers } from '../engine/timers.js';
-import { tableHTML, statusText, splashHTML, seatHue } from './table-view.js';
+import { getDifficulty, between } from '../engine/difficulty.js';
+import { tableHTML, statusText, splashHTML, drawSplashHTML, seatHue } from './table-view.js';
 import { openModal, HOW_TO_PLAY } from './modal.js';
 import { esc, initial } from '../util.js';
 
-export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
+/** scores: { key: points } so far; scoreKey(name) → key. */
+export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey = (n) => n, onFinish, onQuit }) {
   const rng = Math.random;
+  const level = getDifficulty(setup.difficulty);
   const game = new BoostGame({
     players: setup.players.map((p, i) => ({ id: `p${i}`, name: p.name.trim(), isBot: !!p.isBot })),
     cards: deck.cards,
     rng,
+    maxRounds: level.rounds(setup.players.length),
   });
+  const pointsOf = (p) => scores[scoreKey(p.name)] || 0;
   const humans = game.players.filter((p) => !p.isBot);
   const hotSeat = humans.length > 1;
   const timers = new Timers();
@@ -24,6 +29,7 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
   let ended = false;
   let splash = null;
   let animateIn = false;
+  let turn = null; // Hard mode: { id, t } the running turn clock for the human on screen
 
   const onVisibility = () => {
     if (document.hidden) timers.pause();
@@ -41,12 +47,11 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
     animateIn = !firstDeal;
     game.players.filter((p) => p.isBot).forEach((p, i) => {
       if (canBoost(p.hand)) {
-        const [a, b] = REACTION[setup.speed] || REACTION.normal;
-        timers.add(a + rng() * (b - a), () => declare(p.id));
+        timers.add(between(level.reaction, rng), () => declare(p.id));
       } else {
-        timers.add(500 + i * 260 + rng() * 600, () => {
+        timers.add(between(level.think, rng) + i * 220, () => {
           if (ended) return;
-          game.pick(p.id, botPick(p, rng, setup.speed, game.round));
+          game.pick(p.id, botPick(p, rng, level.slip, game.round));
           render();
           maybePass();
         });
@@ -55,17 +60,41 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
     // A human who just got BOOST sees their hand first.
     const first = [...humans].sort((a, b) => Number(canBoost(b.hand)) - Number(canBoost(a.hand)))[0];
     if (hotSeat) askHandoff(first.id);
-    else { viewerId = first.id; render(); }
+    else { viewerId = first.id; startTurn(); render(); }
   }
 
   function askHandoff(id) { timers.pause(); handoffId = id; render(); }
   function acceptHandoff() {
     viewerId = handoffId; handoffId = null; selected = null;
-    timers.resume(); render();
+    timers.resume(); startTurn(); render();
+  }
+
+  /** Hard mode: the human on screen has a few seconds, then a random card goes for them. */
+  function startTurn() {
+    stopTurn();
+    const p = game.player(viewerId);
+    if (!level.turnMs || p.pick || ended) return;
+    turn = {
+      id: p.id,
+      t: timers.add(level.turnMs, () => {
+        turn = null;
+        if (ended || p.pick || passing || canBoost(p.hand)) return render();
+        selected = p.hand[Math.floor(rng() * p.hand.length)].id;
+        confirmPass();
+      }),
+    };
+  }
+  function stopTurn() { if (turn) timers.cancel(turn.t); turn = null; }
+  function turnElapsed() {
+    if (!turn) return null;
+    const { t } = turn;
+    const left = timers.paused ? t.remaining : t.remaining - (performance.now() - t.start);
+    return { ms: level.turnMs, elapsed: Math.max(0, Math.min(level.turnMs, level.turnMs - left)), paused: timers.paused };
   }
 
   function confirmPass() {
     if (!selected || passing || ended) return;
+    stopTurn();
     game.pick(viewerId, selected);
     selected = null;
     animateIn = false;
@@ -77,6 +106,7 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
 
   function maybePass() {
     if (passing || ended || !game.allPicked) return;
+    if (game.isLastRound) return endInDraw();
     passing = true;
     render();
     setTimeout(() => {
@@ -93,16 +123,29 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
     if (!r.ok) return;
     ended = true;
     timers.clear();
+    turn = null;
     splash = r.player;
     render();
-    setTimeout(() => { cleanup(); onFinish({ winner: r.player, game, deck }); }, 1700);
+    setTimeout(() => { cleanup(); onFinish({ winner: r.player, game, deck, level }); }, 1700);
   }
 
+  function endInDraw() {
+    game.endInDraw();
+    ended = true;
+    timers.clear();
+    turn = null;
+    splash = 'draw';
+    render();
+    setTimeout(() => { cleanup(); onFinish({ winner: null, game, deck, level }); }, 1700);
+  }
+
+  let hintId = null;
   function cardClass(c, viewer) {
     const cls = [];
     if (viewer.pick === c.id) cls.push('is-picked', 'is-locked', passing ? 'is-leaving' : '');
     else if (selected === c.id) cls.push('is-picked');
     if (viewer.received === c.id && game.round > 1) cls.push('is-new', animateIn ? 'anim-in' : '');
+    if (hintId === c.id && selected !== c.id) cls.push('is-hint');
     return cls.join(' ');
   }
 
@@ -112,12 +155,21 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
     const to = game.nextOf(viewer.id);
     const from = game.prevOf(viewer.id);
     const eligible = canBoost(viewer.hand) && !ended && !handoffId;
+    const lastRound = game.isLastRound;
+    hintId = level.hint && !viewer.pick && !eligible && !ended ? suggestPass(viewer) : null;
     const others = Array.from({ length: n - 1 }, (_, k) => game.players[(viewer.seat + k + 1) % n]).map((p) => ({
-      name: p.name, seat: p.seat, ready: !!p.pick, tag: p.isBot ? '' : 'human',
+      name: p.name, seat: p.seat, ready: !!p.pick, tag: p.isBot ? '' : 'human', points: pointsOf(p),
       isTo: p.id === to.id, isFrom: p.id === from.id && from.id !== to.id,
     }));
     el.innerHTML = tableHTML({
       round: game.round,
+      maxRounds: game.maxRounds,
+      lastRound,
+      next: { name: to.name, seat: to.seat, tag: to.isBot ? 'bot' : '', points: pointsOf(to) },
+      myPoints: pointsOf(viewer),
+      meter: level.meter,
+      cue: level.cue,
+      timer: turn && turn.id === viewer.id && !viewer.pick && !handoffId ? turnElapsed() : null,
       subtitle: `${deckLabel} · ${deck.cards.length} cards`,
       others,
       hand: viewer.hand,
@@ -127,11 +179,13 @@ export function startTable(el, { setup, deck, deckLabel, onFinish, onQuit }) {
       eligible,
       locked: !!viewer.pick || passing || ended,
       best: bestSet(viewer.hand),
-      status: statusText({ ended, passing, eligible, picked: !!viewer.pick, selected, toName: to.name }),
+      status: hintId && !selected ? `Tip: pass the glowing card to ${to.name}`
+        : statusText({ ended, passing, eligible, picked: !!viewer.pick, selected, toName: to.name, cue: level.cue, lastRound }),
       toName: to.name,
       handLabel: hotSeat ? `Playing as <b>${esc(viewer.name)}</b>` : '',
       overlay: (handoffId ? handoffHTML() : '') +
-        (splash ? splashHTML(splash.name, splash.hand[0].title, humans.some((h) => h.id === splash.id)) : ''),
+        (splash === 'draw' ? drawSplashHTML()
+          : splash ? splashHTML(splash.name, splash.hand[0].title, humans.some((h) => h.id === splash.id)) : ''),
     });
     if (!handoffId) animateIn = false;
   }

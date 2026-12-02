@@ -3,22 +3,26 @@
 // called BOOST first. Everyone (the host included) plays through the same client view.
 
 import { BoostGame, canBoost } from '../engine/game.js';
-import { botPick, REACTION } from '../engine/bots.js';
+import { botPick } from '../engine/bots.js';
 import { Timers } from '../engine/timers.js';
+import { getDifficulty, boostPoints, between } from '../engine/difficulty.js';
 import {
   MAX_SEATS, roomPath, playerPath, handPath, movePath, revealPath,
 } from './rooms.js';
 
 const BOT_NAMES = ['Rex', 'Mia', 'Juno', 'Ollie', 'Zara', 'Kiko', 'Bea', 'Taj', 'Nova', 'Pip'];
-const HUMAN_TURN_MS = 45000; // a human who doesn't pick in time gets a pick made for them
 const HEARTBEAT_MS = 15000;
 
+/** Points are kept per person for the life of the room: humans by uid, bots by name. */
+export const scoreKey = (seat) => (seat.isBot ? `bot:${seat.name}` : seat.uid);
+
 export class RoomHost {
-  constructor(store, code, { hostName, speed = 'normal' }) {
+  constructor(store, code, { hostName, difficulty = 'medium' }) {
     this.store = store;
     this.code = code;
     this.hostName = hostName;
-    this.speed = speed;
+    this.difficulty = getDifficulty(difficulty).id;
+    this.scores = {};
     this.humans = [];       // joined players other than the host, in join order
     this.bots = [];         // bot names
     this.seats = [{ uid: store.uid, name: hostName, isBot: false }];
@@ -66,7 +70,8 @@ export class RoomHost {
   }
 
   setHostName(name) { this.hostName = name; this.syncSeats(); }
-  setSpeed(speed) { this.speed = speed; }
+  setDifficulty(id) { this.difficulty = getDifficulty(id).id; this.patch({ difficulty: this.difficulty }); }
+  get level() { return getDifficulty(this.difficulty); }
   canAddBot() { return this.seats.length < MAX_SEATS; }
 
   addBot() {
@@ -107,14 +112,15 @@ export class RoomHost {
     this.game = new BoostGame({
       players: seats.map((s, i) => ({ id: s.uid || `bot${i}`, name: s.name, isBot: s.isBot, uid: s.uid })),
       cards: deck.cards,
+      maxRounds: this.level.rounds(seats.length),
     });
     this.ended = false;
     this.passing = false;
     await Promise.all(this.game.players.filter((p) => !p.isBot).map((p) => this.writeHand(p)));
     await this.store.set(roomPath(this.code), {
       status: 'playing', seats, gameId: this.gameId, round: this.game.round,
-      ready: {}, passing: false, winner: null, deckLabel, cardCount: deck.cards.length,
-      speed: this.speed, heartbeat: Date.now(),
+      ready: {}, passing: false, winner: null, draw: false, deckLabel, cardCount: deck.cards.length,
+      difficulty: this.difficulty, maxRounds: this.game.maxRounds, scores: this.scores, heartbeat: Date.now(),
     }, true);
     if (!this.movesUnsub) {
       this.movesUnsub = this.store.watchCol(`${roomPath(this.code)}/moves`, (rows) => this.onMoves(rows));
@@ -147,24 +153,25 @@ export class RoomHost {
 
   beginPhase() {
     const g = this.game;
+    const level = this.level;
     g.players.forEach((p, i) => {
       if (p.isBot) {
         if (canBoost(p.hand)) {
-          const [a, b] = REACTION[this.speed] || REACTION.normal;
-          this.timers.add(a + Math.random() * (b - a), () => this.declare(p.id));
+          this.timers.add(between(level.reaction), () => this.declare(p.id));
         } else {
-          this.timers.add(600 + i * 240 + Math.random() * 700, () => {
+          this.timers.add(between(level.think) + 100 + i * 220, () => {
             if (this.ended || p.pick) return;
-            g.pick(p.id, botPick(p, Math.random, this.speed, g.round));
+            g.pick(p.id, botPick(p, Math.random, level.slip, g.round));
             this.publishReady();
             this.maybePass();
           });
         }
       } else {
         const round = g.round;
-        this.timers.add(HUMAN_TURN_MS, () => {
+        this.timers.add(level.onlineTurnMs, () => {
           if (this.ended || p.pick || g.round !== round || canBoost(p.hand)) return;
-          g.pick(p.id, botPick(p, Math.random, 'normal', g.round)); // they went quiet; keep the table moving
+          // Out of time: a random card goes for them, so a quiet phone can't freeze the table.
+          g.pick(p.id, p.hand[Math.floor(Math.random() * p.hand.length)].id);
           this.publishReady();
           this.maybePass();
         });
@@ -186,6 +193,7 @@ export class RoomHost {
   maybePass() {
     const g = this.game;
     if (this.passing || this.ended || !g.allPicked) return;
+    if (g.isLastRound) return this.endInDraw();
     this.passing = true;
     this.publishReady(true);
     setTimeout(async () => {
@@ -208,13 +216,32 @@ export class RoomHost {
     this.timers.clear();
     clearTimeout(this.publishTimer);
     const p = r.player;
+    const gained = boostPoints(this.difficulty, this.game.round, this.game.maxRounds);
+    const key = scoreKey(p);
+    this.scores = { ...this.scores, [key]: (this.scores[key] || 0) + gained };
+    this.publishEnd({
+      draw: false,
+      winner: {
+        seat: p.seat, uid: p.uid || null, name: p.name, isBot: p.isBot, points: gained,
+        title: p.hand[0].title, categoryLabel: p.hand[0].categoryLabel,
+      },
+    });
+    return true;
+  }
+
+  endInDraw() {
+    if (this.ended) return;
+    this.ended = true;
+    this.game.endInDraw();
+    this.timers.clear();
+    clearTimeout(this.publishTimer);
+    this.publishEnd({ draw: true, winner: null });
+  }
+
+  publishEnd(result) {
     Promise.all(this.game.players.map((x, seat) =>
       this.store.set(revealPath(this.code, seat), { gameId: this.gameId, seat, uid: x.uid || null, name: x.name, isBot: x.isBot, cards: x.hand })))
-      .finally(() => this.patch({
-        status: 'over', passing: false,
-        winner: { seat: p.seat, uid: p.uid || null, name: p.name, isBot: p.isBot, title: p.hand[0].title, categoryLabel: p.hand[0].categoryLabel },
-      }));
-    return true;
+      .finally(() => this.patch({ status: 'over', passing: false, scores: this.scores, ...result }));
   }
 
   /** Ends the room for everyone and removes what the host can remove. */
