@@ -18,6 +18,7 @@ export function cardHTML(card, opts = {}) {
     `<span class="card-art">${fmt.render(card)}</span>` +
     `<span class="card-label">${esc(label)}</span>` +
     (card.icon && card.type !== 'emoji' ? `<span class="card-tag" aria-hidden="true">${esc(card.icon)}</span>` : '') +
+    '<span class="card-shine" aria-hidden="true"></span>' +
     `</${tag}>`;
 }
 
