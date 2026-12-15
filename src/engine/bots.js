@@ -1,4 +1,4 @@
-import { groupCounts } from './game.js';
+import { groupCounts, bestSet } from './game.js';
 
 /**
  * Keep the group you hold most of; pass a card from the group you hold least of.
@@ -30,4 +30,20 @@ export function suggestPass(player) {
   const id = botPick(ghost, () => 0, 0, 1);
   player.hintTarget = ghost.target;
   return id;
+}
+
+/** Whether a bot plays its special card this round. Bots only look at their own hand. */
+export function botUsesAction(player, game, rng = Math.random) {
+  if (!player.action || game.isLastRound) return false;
+  const size = player.hand.length;
+  const best = bestSet(player.hand);
+  if (player.action === 'swap') return rng() < (best === size - 1 ? 0.5 : 0.08);
+  if (player.action === 'freeze') return rng() < (best <= size - 2 ? 0.35 : 0.15);
+  if (player.action === 'skip') return best < size - 1 && rng() < 0.12;
+  return false;
+}
+
+/** One bot turn: the card to pass and whether to play the special card with it. */
+export function botMove(player, game, rng = Math.random, slip = 0) {
+  return { cardId: botPick(player, rng, slip, game.round), useAction: botUsesAction(player, game, rng) };
 }

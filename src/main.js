@@ -13,3 +13,8 @@ document.addEventListener('error', (e) => {
 
 boot(document.getElementById('app'));
 initBaniantree();
+
+// Offline play: cache the app so bots and pass-and-play work without a connection.
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+}

@@ -5,6 +5,7 @@
 // optional and silent: the game never waits on it.
 
 import { load, save } from './storage.js';
+import { getProgress, mergeProgress, onProgress, noteTrophy } from './progress.js';
 
 const sdk = () => window.Baniantree;
 const ZERO = { games: 0, wins: 0, points: 0, hardWins: 0, online: 0, onlineWins: 0, hosted: 0, party: 0 };
@@ -12,7 +13,12 @@ const C = { ...ZERO };
 const stored = load('account', {});
 for (const k of Object.keys(ZERO)) if (Number.isFinite(stored?.[k])) C[k] = stored[k];
 
-function award(id, title, emoji) { try { sdk()?.trophy(id, title, emoji)?.catch(() => {}); } catch (e) {} }
+function award(id, title, emoji) {
+  try { noteTrophy(id, title, emoji); } catch (e) {}
+  try { sdk()?.trophy(id, title, emoji)?.catch(() => {}); } catch (e) {}
+}
+/** Awards a trophy (once). Also listed on the Profile screen. */
+export const btTrophy = award;
 function btScore(n) { try { if (n > 0) sdk()?.score(n)?.catch(() => {}); } catch (e) {} }
 
 let cloudReady = false;
@@ -20,7 +26,7 @@ let cloudTimer = null;
 function cloudSave() {
   if (!cloudReady) return;
   clearTimeout(cloudTimer);
-  cloudTimer = setTimeout(() => { try { sdk()?.save({ v: 1, ...C })?.catch(() => {}); } catch (e) {} }, 1500);
+  cloudTimer = setTimeout(() => { try { sdk()?.save({ v: 1, ...C, p: getProgress() })?.catch(() => {}); } catch (e) {} }, 1500);
 }
 function persist() { save('account', C); cloudSave(); }
 
@@ -36,12 +42,12 @@ function won({ hard, players, round, points }) {
 }
 
 /** A finished game on this device. */
-export function btLocalResult({ winner, game, level, points }) {
+export function btLocalResult({ winner, game, level, points, iWon }) {
   try {
     C.games++;
     const humans = game.players.filter((p) => !p.isBot).length;
     if (humans >= 2) { C.party++; award('party', 'Party table', '🎉'); }
-    if (winner && !winner.isBot && humans === 1) won({ hard: level.id === 'hard', players: game.players.length, round: game.round, points });
+    if ((iWon ?? (winner && !winner.isBot)) && humans === 1) won({ hard: level.id === 'hard', players: game.players.length, round: game.round, points });
     persist();
   } catch (e) {}
 }
@@ -67,13 +73,20 @@ async function cloudLoad() {
     if (!bt || !(await bt.ready()).embedded) return;
     const d = await bt.load();
     if (d && d.v === 1) for (const k of Object.keys(ZERO)) if (Number.isFinite(d[k])) C[k] = Math.max(C[k], d[k]);
+    if (d && d.v === 1 && d.p) mergeProgress(d.p);
     cloudReady = true;
     persist();
     btScore(C.points);
   } catch (e) {}
 }
 
+/** { embedded, player } once the SDK has answered, or null when it isn't loaded. */
+export async function btAccount() {
+  try { const bt = sdk(); return bt ? await bt.ready() : null; } catch (e) { return null; }
+}
+
 export function initBaniantree() {
+  onProgress(() => cloudSave());
   try {
     if (sdk()) cloudLoad();
     else document.getElementById('btsdk')?.addEventListener('load', cloudLoad);

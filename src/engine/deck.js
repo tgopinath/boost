@@ -1,5 +1,5 @@
 // Deck generation. Turns matching groups (from any source) into cards.
-// Rule: N players → N matching groups → 4 × N cards.
+// Rule: N players → N matching groups → handSize × N cards (4 × N by default).
 
 import { resolveGroups, normalizeGroup, getFormat } from '../cards/registry.js';
 import { shuffle, uid, slug } from '../util.js';
@@ -80,20 +80,21 @@ export function makeCard(group, { item, theme, style }) {
 }
 
 /** Exactly four cards per group. Fewer than four items repeat, each in a new style and theme. */
-export function cardsForGroup(group, rng = Math.random) {
+export function cardsForGroup(group, rng = Math.random, count = CARDS_PER_GROUP) {
   const themes = shuffle(THEMES, rng);
   const offset = Math.floor(rng() * 4);
-  return Array.from({ length: CARDS_PER_GROUP }, (_, i) => {
+  return Array.from({ length: count }, (_, i) => {
     const item = group.items[i % group.items.length];
     const styles = getFormat(item.kind).styles;
-    return makeCard(group, { item, theme: themes[i], style: styles[(i + offset) % styles.length] });
+    return makeCard(group, { item, theme: themes[i % themes.length], style: styles[(i + offset) % styles.length] });
   });
 }
 
-export function generateDeck(pool, playerCount, rng = Math.random) {
+/** perGroup is the hand size (3, 4 or 5): N players → N groups → perGroup × N cards. */
+export function generateDeck(pool, playerCount, rng = Math.random, perGroup = CARDS_PER_GROUP) {
   const groups = pickGroups(pool, playerCount, rng);
   if (groups.length < playerCount) {
     throw new Error(`Need ${playerCount} matching groups, only ${groups.length} available`);
   }
-  return { groups, cards: groups.flatMap((g) => cardsForGroup(g, rng)) };
+  return { groups, cards: groups.flatMap((g) => cardsForGroup(g, rng, perGroup)) };
 }

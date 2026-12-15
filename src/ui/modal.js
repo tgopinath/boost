@@ -39,4 +39,5 @@ export const HOW_TO_PLAY = `
     <li><b>Beat the clock.</b> Each game has a set number of rounds. If nobody calls BOOST by the last one, it's a draw.</li>
     <li><b>Score points.</b> A BOOST is worth 10 points on Easy, 20 on Medium and 30 on Hard, plus 1 for every round left.</li>
   </ol>
+  <p class="hint"><b>House rules</b> can change the hand size (3, 4 or 5 cards), add a target score, a turn clock, 2v2 teams, a series or a knockout. With <b>special cards</b> on, tap 🔀 Swap, ⏭️ Skip or ❄️ Freeze before you pass to use it.</p>
   <p class="hint"><b>Easy</b> suggests the card to pass. <b>Medium</b> shows the match meter. <b>Hard</b> has quick bots, no meter, no BOOST glow and 12 seconds a turn. If time runs out, a random card is passed for you.</p>`;

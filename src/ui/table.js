@@ -1,35 +1,47 @@
 // The play table on one device: one or more humans (pass-and-play) plus bots.
 
-import { BoostGame, canBoost, bestSet } from '../engine/game.js';
-import { botPick, suggestPass } from '../engine/bots.js';
+import { BoostGame, bestSet } from '../engine/game.js';
+import { botMove, suggestPass } from '../engine/bots.js';
 import { Timers } from '../engine/timers.js';
 import { getDifficulty, between } from '../engine/difficulty.js';
+import { normalizeRules, roundsFor, visibleClockMs, teamOf, partnerSeat, TEAM_NAMES, TEAM_ICONS } from '../engine/rules.js';
+import { eventText } from '../engine/specials.js';
 import { tableHTML, statusText, splashHTML, drawSplashHTML, seatHue } from './table-view.js';
 import { openModal, HOW_TO_PLAY } from './modal.js';
 import { esc, initial } from '../util.js';
 
-/** scores: { key: points } so far; scoreKey(name) → key. */
-export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey = (n) => n, onFinish, onQuit }) {
-  const rng = Math.random;
+/**
+ * pointsOf(player) → points to show on the table. teams: 2v2 (seats 0+2 against 1+3).
+ * rng: seeded for the daily challenge. title: replaces the deck line under the round.
+ */
+export function startTable(el, {
+  setup, deck, deckLabel, rules: rawRules, pointsOf = () => null, teams = false, rng = Math.random, title = '',
+  onFinish, onQuit,
+}) {
+  const rules = normalizeRules(rawRules);
   const level = getDifficulty(setup.difficulty);
+  const n = setup.players.length;
   const game = new BoostGame({
     players: setup.players.map((p, i) => ({ id: `p${i}`, name: p.name.trim(), isBot: !!p.isBot })),
     cards: deck.cards,
     rng,
-    maxRounds: level.rounds(setup.players.length),
+    maxRounds: roundsFor(level, n, rules),
+    handSize: rules.handSize,
+    specials: rules.specials,
   });
-  const pointsOf = (p) => scores[scoreKey(p.name)] || 0;
+  const clockMs = visibleClockMs(level, rules, false);
   const humans = game.players.filter((p) => !p.isBot);
   const hotSeat = humans.length > 1;
   const timers = new Timers();
   let viewerId = humans[0].id;
   let handoffId = null;
   let selected = null;
+  let armed = false;
   let passing = false;
   let ended = false;
   let splash = null;
   let animateIn = false;
-  let turn = null; // Hard mode: { id, t } the running turn clock for the human on screen
+  let turn = null; // the running turn clock for the human on screen: { id, t }
 
   const onVisibility = () => {
     if (document.hidden) timers.pause();
@@ -44,42 +56,45 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
 
   function beginPhase(firstDeal = false) {
     selected = null;
+    armed = false;
     animateIn = !firstDeal;
     game.players.filter((p) => p.isBot).forEach((p, i) => {
-      if (canBoost(p.hand)) {
+      if (game.canBoostNow(p)) {
         timers.add(between(level.reaction, rng), () => declare(p.id));
       } else {
         timers.add(between(level.think, rng) + i * 220, () => {
           if (ended) return;
-          game.pick(p.id, botPick(p, rng, level.slip, game.round));
+          const move = botMove(p, game, rng, level.slip);
+          game.pick(p.id, move.cardId, move.useAction);
           render();
           maybePass();
         });
       }
     });
     // A human who just got BOOST sees their hand first.
-    const first = [...humans].sort((a, b) => Number(canBoost(b.hand)) - Number(canBoost(a.hand)))[0];
+    const first = [...humans].sort((a, b) => Number(game.canBoostNow(b)) - Number(game.canBoostNow(a)))[0];
     if (hotSeat) askHandoff(first.id);
     else { viewerId = first.id; startTurn(); render(); }
   }
 
   function askHandoff(id) { timers.pause(); handoffId = id; render(); }
   function acceptHandoff() {
-    viewerId = handoffId; handoffId = null; selected = null;
+    viewerId = handoffId; handoffId = null; selected = null; armed = false;
     timers.resume(); startTurn(); render();
   }
 
-  /** Hard mode: the human on screen has a few seconds, then a random card goes for them. */
+  /** With a turn clock, the human on screen has a few seconds, then a random card goes for them. */
   function startTurn() {
     stopTurn();
     const p = game.player(viewerId);
-    if (!level.turnMs || p.pick || ended) return;
+    if (!clockMs || p.pick || ended) return;
     turn = {
       id: p.id,
-      t: timers.add(level.turnMs, () => {
+      t: timers.add(clockMs, () => {
         turn = null;
-        if (ended || p.pick || passing || canBoost(p.hand)) return render();
+        if (ended || p.pick || passing || game.canBoostNow(p)) return render();
         selected = p.hand[Math.floor(rng() * p.hand.length)].id;
+        armed = false;
         confirmPass();
       }),
     };
@@ -89,14 +104,18 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
     if (!turn) return null;
     const { t } = turn;
     const left = timers.paused ? t.remaining : t.remaining - (performance.now() - t.start);
-    return { ms: level.turnMs, elapsed: Math.max(0, Math.min(level.turnMs, level.turnMs - left)), paused: timers.paused };
+    return { ms: clockMs, elapsed: Math.max(0, Math.min(clockMs, clockMs - left)), paused: timers.paused };
   }
 
   function confirmPass() {
-    if (!selected || passing || ended) return;
+    if (passing || ended) return;
+    const viewer = game.player(viewerId);
+    const skip = armed && viewer.action === 'skip';
+    if (!selected && !skip) return;
     stopTurn();
-    game.pick(viewerId, selected);
+    game.pick(viewerId, selected, armed);
     selected = null;
+    armed = false;
     animateIn = false;
     const next = humans.find((h) => !h.pick);
     if (next && hotSeat) askHandoff(next.id);
@@ -126,7 +145,7 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
     turn = null;
     splash = r.player;
     render();
-    setTimeout(() => { cleanup(); onFinish({ winner: r.player, game, deck, level }); }, 1700);
+    setTimeout(() => { cleanup(); onFinish({ winner: r.player, game, deck, level, rules }); }, 1700);
   }
 
   function endInDraw() {
@@ -136,7 +155,7 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
     turn = null;
     splash = 'draw';
     render();
-    setTimeout(() => { cleanup(); onFinish({ winner: null, game, deck, level }); }, 1700);
+    setTimeout(() => { cleanup(); onFinish({ winner: null, game, deck, level, rules }); }, 1700);
   }
 
   let hintId = null;
@@ -151,16 +170,21 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
 
   function render() {
     const viewer = game.player(viewerId);
-    const n = game.players.length;
     const to = game.nextOf(viewer.id);
     const from = game.prevOf(viewer.id);
-    const eligible = canBoost(viewer.hand) && !ended && !handoffId;
+    const frozen = game.isFrozen(viewer) && !ended;
+    const eligible = game.canBoostNow(viewer) && !ended && !handoffId;
     const lastRound = game.isLastRound;
+    const tm = (p) => (teams ? teamOf(p.seat) : null);
     hintId = level.hint && !viewer.pick && !eligible && !ended ? suggestPass(viewer) : null;
     const others = Array.from({ length: n - 1 }, (_, k) => game.players[(viewer.seat + k + 1) % n]).map((p) => ({
       name: p.name, seat: p.seat, ready: !!p.pick, tag: p.isBot ? '' : 'human', points: pointsOf(p),
       isTo: p.id === to.id, isFrom: p.id === from.id && from.id !== to.id,
+      size: rules.handSize, team: tm(p), partner: teams && p.seat === partnerSeat(viewer.seat),
+      action: p.action, frozen: game.isFrozen(p),
     }));
+    const nameOf = (id) => game.player(id)?.name || '';
+    const events = game.round > 1 ? game.events.map((e) => eventText(e, viewer.id, nameOf)) : [];
     el.innerHTML = tableHTML({
       round: game.round,
       maxRounds: game.maxRounds,
@@ -170,22 +194,29 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
       meter: level.meter,
       cue: level.cue,
       timer: turn && turn.id === viewer.id && !viewer.pick && !handoffId ? turnElapsed() : null,
-      subtitle: `${deckLabel} · ${deck.cards.length} cards`,
+      subtitle: title || `${deckLabel} · ${deck.cards.length} cards`,
       others,
       hand: viewer.hand,
+      size: rules.handSize,
       classFor: (c) => cardClass(c, viewer),
       selected,
       pickedId: viewer.pick,
       eligible,
+      frozen,
+      special: viewer.pick ? null : viewer.action,
+      armed,
+      events,
+      teamLine: teams ? `${TEAM_ICONS[teamOf(viewer.seat)]} Team ${TEAM_NAMES[teamOf(viewer.seat)]} with ${esc(game.players[partnerSeat(viewer.seat)].name)}` : '',
       locked: !!viewer.pick || passing || ended,
       best: bestSet(viewer.hand),
-      status: hintId && !selected ? `Tip: pass the glowing card to ${to.name}`
-        : statusText({ ended, passing, eligible, picked: !!viewer.pick, selected, toName: to.name, cue: level.cue, lastRound }),
+      status: hintId && !selected && !frozen ? `Tip: pass the glowing card to ${to.name}`
+        : statusText({ ended, passing, eligible, picked: !!viewer.pick, selected, toName: to.name, cue: level.cue, lastRound, frozen }),
       toName: to.name,
       handLabel: hotSeat ? `Playing as <b>${esc(viewer.name)}</b>` : '',
       overlay: (handoffId ? handoffHTML() : '') +
         (splash === 'draw' ? drawSplashHTML()
-          : splash ? splashHTML(splash.name, splash.hand[0].title, humans.some((h) => h.id === splash.id)) : ''),
+          : splash ? splashHTML(splash.name, splash.hand[0].title, humans.some((h) => h.id === splash.id)
+            || (teams && humans.some((h) => teamOf(h.seat) === teamOf(splash.seat)))) : ''),
     });
     if (!handoffId) animateIn = false;
   }
@@ -215,7 +246,10 @@ export function startTable(el, { setup, deck, deckLabel, scores = {}, scoreKey =
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'pass') confirmPass();
-    else if (act === 'boost') { if (!handoffId) declare(viewerId); }
+    else if (act === 'special') {
+      const viewer = game.player(viewerId);
+      if (!viewer.pick && viewer.action && !passing && !ended) { armed = !armed; render(); }
+    } else if (act === 'boost') { if (!handoffId) declare(viewerId); }
     else if (act === 'reveal') acceptHandoff();
     else if (act === 'help') openModal({ title: 'How to play', body: HOW_TO_PLAY });
     else if (act === 'quit') {

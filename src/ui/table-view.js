@@ -2,18 +2,27 @@
 
 import { cardHTML, cardBackHTML } from '../cards/render.js';
 import { esc, initial } from '../util.js';
+import { getSpecial } from '../engine/specials.js';
+import { TEAM_NAMES, TEAM_ICONS } from '../engine/rules.js';
 
 export const seatHue = (seat) => seat * 57 + 260;
 
 const pts = (n) => `<span class="pts" aria-label="${n} points">★ ${n}</span>`;
 
-/** p: { name, seat, isBot, ready, isTo, isFrom, tag, points } */
+/** A team badge, e.g. "☀️ Sun". */
+export const teamBadgeHTML = (team, partner = false) => (team == null ? ''
+  : `<span class="team-badge t${team}">${TEAM_ICONS[team]} ${partner ? 'Partner' : TEAM_NAMES[team]}</span>`);
+
+/** p: { name, seat, isBot, ready, isTo, isFrom, tag, points, size, team, partner, action, frozen } */
 export function seatHTML(p) {
-  return `<div class="seat ${p.ready ? 'is-ready' : ''} ${p.isTo ? 'is-to' : ''}">
+  const sp = getSpecial(p.action);
+  return `<div class="seat ${p.ready ? 'is-ready' : ''} ${p.isTo ? 'is-to' : ''} ${p.frozen ? 'is-frozen' : ''} ${p.team != null ? `team-${p.team}` : ''}">
     <span class="avatar" style="--h:${seatHue(p.seat)}">${esc(initial(p.name))}</span>
     <span class="seat-name">${esc(p.name)}${p.tag ? ` <small>${esc(p.tag)}</small>` : ''}</span>
+    ${teamBadgeHTML(p.team, p.partner)}
     ${p.points != null ? pts(p.points) : ''}
-    <span class="mini-hand">${[0, 1, 2, 3].map(() => cardBackHTML('mini')).join('')}</span>
+    <span class="mini-hand">${Array.from({ length: p.size || 4 }, () => cardBackHTML('mini')).join('')}${sp ? `<span class="mini-special" title="${esc(sp.label)}">${sp.icon}</span>` : ''}</span>
+    ${p.frozen ? '<span class="seat-frozen" aria-label="Frozen">❄️</span>' : ''}
     <span class="seat-status">${p.ready ? 'Ready' : 'Choosing…'}</span>
     ${p.isTo ? '<span class="seat-flag">gets your card</span>' : p.isFrom ? '<span class="seat-flag from">passes to you</span>' : ''}
   </div>`;
@@ -61,8 +70,17 @@ function timerHTML(t) {
 export function tableHTML(vm) {
   const meter = vm.meter !== false;
   const cue = vm.cue !== false;
+  const size = vm.size || vm.hand.length || 4;
+  const sp = getSpecial(vm.special);
+  const armed = sp && vm.armed;
+  const passLabel = vm.lastRound ? 'Finish round'
+    : armed && sp.id === 'skip' ? 'Sit out ⏭️'
+    : armed && sp.id === 'swap' ? `Swap with ${esc(vm.toName)} 🔀`
+    : armed && sp.id === 'freeze' ? `Pass + freeze ❄️`
+    : `Pass to ${esc(vm.toName)} →`;
+  const canPass = (vm.selected || (armed && sp.id === 'skip')) && !vm.locked;
   return `
-  <div class="table ${vm.eligible && cue ? 'is-eligible' : ''}">
+  <div class="table ${vm.eligible && cue ? 'is-eligible' : ''} ${vm.frozen ? 'is-frozen' : ''}">
     <header class="table-bar">
       <button class="icon-btn" data-act="quit" aria-label="Leave game">✕</button>
       <div class="table-title"><strong>Round ${vm.round}${vm.maxRounds ? ` / ${vm.maxRounds}` : ''}</strong><span>${esc(vm.subtitle)}</span></div>
@@ -74,14 +92,19 @@ export function tableHTML(vm) {
       ${nextHTML(vm.next, vm.lastRound)}
       <p class="status" aria-live="polite">${esc(vm.status)}</p>
       ${timerHTML(vm.timer)}
-      ${meter ? `<div class="meter" role="img" aria-label="${vm.best} of 4 cards match">
-        ${[0, 1, 2, 3].map((i) => `<i class="${i < vm.best ? 'on' : ''}"></i>`).join('')}
-        <span>${vm.best}/4 match</span>
+      ${vm.events?.length ? `<p class="events">${vm.events.map(esc).join('<br>')}</p>` : ''}
+      ${meter ? `<div class="meter" role="img" aria-label="${vm.best} of ${size} cards match">
+        ${Array.from({ length: size }, (_, i) => `<i class="${i < vm.best ? 'on' : ''}"></i>`).join('')}
+        <span>${vm.best}/${size} match</span>
       </div>` : ''}
     </section>
     <section class="hand" aria-label="Your cards">
-      ${vm.handLabel || vm.myPoints != null ? `<div class="hand-name">${vm.handLabel || 'Your cards'}${vm.myPoints != null ? ` ${pts(vm.myPoints)}` : ''}</div>` : ''}
-      <div class="hand-grid">
+      ${vm.handLabel || vm.myPoints != null ? `<div class="hand-name">${vm.handLabel || 'Your cards'}${vm.teamLine ? ` · ${vm.teamLine}` : ''}${vm.myPoints != null ? ` ${pts(vm.myPoints)}` : ''}</div>` : ''}
+      ${sp && !vm.lastRound ? `<button type="button" class="special ${armed ? 'is-armed' : ''}" data-act="special" aria-pressed="${!!armed}" ${vm.locked ? 'disabled' : ''}>
+        <span class="special-icon" aria-hidden="true">${sp.icon}</span>
+        <span class="special-text"><b>${esc(sp.label)}</b> ${armed ? '· on' : '· tap to use'}<small>${esc(sp.blurb)}</small></span>
+      </button>` : ''}
+      <div class="hand-grid" style="--n:${size}">
         ${vm.hand.map((c) => cardHTML(c, {
           as: 'button', className: vm.classFor(c),
           attrs: `type="button" aria-pressed="${vm.selected === c.id || vm.pickedId === c.id}" ${vm.locked ? 'tabindex="-1"' : ''}`,
@@ -89,7 +112,7 @@ export function tableHTML(vm) {
       </div>
     </section>
     <footer class="actions">
-      <button class="btn btn-pass" data-act="pass" ${!vm.selected || vm.locked ? 'disabled' : ''}>${vm.lastRound ? 'Finish round' : `Pass to ${esc(vm.toName)} →`}</button>
+      <button class="btn btn-pass" data-act="pass" ${canPass ? '' : 'disabled'}>${passLabel}</button>
       <button class="btn-boost ${vm.eligible && cue ? 'is-live' : ''}" data-act="boost" ${vm.eligible ? '' : 'disabled'}
         aria-label="${vm.eligible ? 'Declare BOOST' : 'BOOST: unlocks when all four cards match'}">BOOST</button>
     </footer>
@@ -97,9 +120,10 @@ export function tableHTML(vm) {
   </div>`;
 }
 
-export function statusText({ ended, passing, eligible, picked, selected, toName, waitingFor, cue = true, lastRound = false }) {
+export function statusText({ ended, passing, eligible, picked, selected, toName, waitingFor, cue = true, lastRound = false, frozen = false }) {
   if (ended) return '';
   if (passing) return 'Passing cards…';
+  if (frozen && !picked) return 'Frozen ❄️ No BOOST for you this round. Pick a card to pass.';
   if (eligible && cue) return 'All four match. Hit BOOST!';
   if (picked) return waitingFor || 'Waiting for the others…';
   if (lastRound) return selected ? 'Tap Finish round to end the game' : 'Last chance: BOOST, or pick a card to finish';
@@ -115,10 +139,11 @@ export function drawSplashHTML() {
 }
 
 /** rows: [{ name, points, gained, me }] sorted high to low. */
-export function scoreboardHTML(rows, { title = 'Points', resettable = false } = {}) {
+export function scoreboardHTML(rows, { title = 'Points', resettable = false, note = '' } = {}) {
   if (!rows.length) return '';
   return `<section class="scoreboard"><div class="panel-head"><h2>${esc(title)}</h2>
       ${resettable ? '<button class="btn btn-small btn-ghost" data-act="reset-scores">Reset</button>' : ''}</div>
+    ${note ? `<p class="hint">${note}</p>` : ''}
     <ol>${rows.map((r, i) => `<li class="${r.gained ? 'is-gain' : ''}">
       <span class="rank">${i + 1}</span><span class="sb-name">${esc(r.name)}${r.me ? ' <small>you</small>' : ''}</span>
       ${r.gained ? `<span class="gain">+${r.gained}</span>` : ''}<b>${r.points}</b></li>`).join('')}</ol>
