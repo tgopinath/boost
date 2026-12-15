@@ -15,6 +15,7 @@ import { scoreKey } from '../online/host.js';
 import { openModal, HOW_TO_PLAY } from './modal.js';
 import { load, save } from '../storage.js';
 import { esc, initial } from '../util.js';
+import { btOnlineResult } from '../baniantree.js';
 
 const STALE_MS = 50000; // no host heartbeat for this long → host is gone
 
@@ -318,6 +319,7 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     const win = mine.find((r) => r.seat === w?.seat);
     const iWon = w?.uid === me;
     const level = getDifficulty(room.difficulty);
+    if (room.draw || w) btOnlineResult({ key: `${code}:${room.gameId}`, iWon, isHost: !!host, level: level.id, players: room.seats.length, round: room.round, points: w?.points || 0 });
     const board = scoreboardHTML(room.seats
       .map((s, i) => ({ name: s.name, me: s.uid === me, points: pointsOf(s), gained: w && i === w.seat ? w.points || 0 : 0 }))
       .sort((a, b) => b.points - a.points), { title: 'Room points' });

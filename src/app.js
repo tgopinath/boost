@@ -17,6 +17,7 @@ import { load, save } from './storage.js';
 import { DIFFICULTY, DIFFICULTY_IDS, getDifficulty, boostPoints } from './engine/difficulty.js';
 import { scoreboardHTML } from './ui/table-view.js';
 import { esc, initial, shuffle } from './util.js';
+import { btLocalResult } from './baniantree.js';
 
 const MAX_PLAYERS = 8;
 const MIN_PLAYERS = 2;
@@ -425,6 +426,7 @@ function resultScreen({ winner, game, level }) {
     scores[scoreKey(winner.name)] = (scores[scoreKey(winner.name)] || 0) + gained;
     save('scores', scores);
   }
+  btLocalResult({ winner, game, level, points: gained });
   const humanWon = winner && !winner.isBot;
   const lead = winner?.hand[0];
   const confetti = humanWon
