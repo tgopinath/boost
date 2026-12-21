@@ -44,7 +44,7 @@ export async function shareRoom(code) {
 export function seatListHTML(seats, { meUid, hostUid, removable = false } = {}) {
   return `<ul class="lobby-seats">${seats.map((s, i) => `
     <li class="lobby-seat">
-      <span class="avatar" style="--h:${seatHue(i)}">${esc(initial(s.name))}</span>
+      <span class="avatar ${s.uid && s.uid === meUid ? 'my-frame' : ''}" style="--h:${seatHue(i)}">${esc(initial(s.name))}</span>
       <span class="lobby-name">${esc(s.name)}${s.uid && s.uid === meUid ? ' <small>you</small>' : ''}</span>
       <span class="lobby-tag">${s.isBot ? 'Bot' : s.uid === hostUid ? 'Host' : 'Joined'}</span>
       ${removable && i > 0 ? `<button class="icon-btn" data-remove-seat="${i}" aria-label="Remove ${esc(s.name)}">✕</button>` : ''}
@@ -421,7 +421,7 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
         <div class="result-hand" style="--n:${rules.handSize}">${(win?.cards || []).map((c, i) => cardHTML(c, { className: 'flip-in', style: `--i:${i}` })).join('')}</div>` : ''}
         ${t ? tourneyHTML(t, { meKeys: [me] }) : ''}
         ${t?.autoLines?.length ? `<p class="hint">${t.autoLines.map(esc).join('<br>')}</p>` : ''}
-        ${xpHTML(xp)}
+        ${xpHTML(xp, { shop: false })}
         ${w || room.draw ? board : ''}
         ${mine.length ? `<section class="others"><h2>${room.draw ? 'Final hands' : 'Everyone else'}</h2>
           ${mine.filter((r) => r.seat !== w?.seat).map((r) => `

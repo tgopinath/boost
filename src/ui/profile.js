@@ -1,14 +1,15 @@
-// Profile: level and XP, streaks, trophies, this device's leaderboard and the account line.
+// Profile: level and XP, coins, streaks, trophies, this device's leaderboard and the account line.
 
-import { getProgress, levelProgress, dailyBonusFor } from '../progress.js';
+import { getProgress, levelProgress, dailyBonusFor, coinBalance } from '../progress.js';
 import { btAccount } from '../baniantree.js';
 import { load } from '../storage.js';
 import { esc } from '../util.js';
 import { scoreboardHTML } from './table-view.js';
+import { coinIcon } from './extras.js';
 
 const SITE = 'https://games.baniantreee.com/games/boost';
 
-export function profileScreen(el, { onBack }) {
+export function profileScreen(el, { onBack, onShop }) {
   const p = getProgress();
   const lp = levelProgress(p.xp);
   const scores = load('scores', {}) || {};
@@ -24,12 +25,19 @@ export function profileScreen(el, { onBack }) {
     <header class="bar"><button class="icon-btn" data-act="back" aria-label="Back">‹</button><h1>Profile</h1><span class="bar-spacer"></span></header>
     <main class="scroll">
       <section class="panel profile-head">
-        <div class="big-level" aria-hidden="true">${lp.level}</div>
+        <div class="big-level my-frame" aria-hidden="true">${lp.level}</div>
         <div class="profile-xp">
           <h2>Level ${lp.level}</h2>
           <div class="xpbar big" aria-hidden="true"><i style="width:${lp.pct}%"></i></div>
           <p class="hint">${lp.into} / ${lp.span} XP to level ${lp.level + 1} · ${p.xp} XP in all</p>
         </div>
+      </section>
+      <section class="panel profile-wallet">
+        <div class="panel-head">
+          <h2 class="wallet-sum">${coinIcon()}<span><b>${coinBalance()}</b> coins</span></h2>
+          ${onShop ? '<button class="btn" data-act="shop">Shop</button>' : ''}
+        </div>
+        <p class="hint">${p.wallet.owned.length} item${p.wallet.owned.length === 1 ? '' : 's'} bought · ${p.wallet.earned} coins earned in all</p>
       </section>
       <section class="panel">
         <h2>Streaks</h2>
@@ -54,7 +62,10 @@ export function profileScreen(el, { onBack }) {
       ${rows.length ? scoreboardHTML(rows, { title: 'Top players on this device' }) : ''}
     </main>
   </div>`;
-  el.onclick = (e) => { if (e.target.closest('[data-act="back"]')) onBack(); };
+  el.onclick = (e) => {
+    if (e.target.closest('[data-act="back"]')) onBack();
+    else if (e.target.closest('[data-act="shop"]')) onShop?.();
+  };
   btAccount().then((a) => {
     const line = el.querySelector('#account-line');
     if (!line) return;

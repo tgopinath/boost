@@ -612,13 +612,13 @@ body::after { /* fine grain so the gradients don't band */
 }
 .hand .card.is-locked:not(.is-picked) { filter: saturate(.85) brightness(.92); }
 
-/* card backs: framed, with a centre medallion */
+/* card backs: framed, with a centre medallion. The pattern comes from the worn card back (shop). */
 .card-back {
   border-radius: 3px;
   background:
-    radial-gradient(circle at 50% 50%, #fff3b8 0 8%, var(--accent) 9% 18%, transparent 19%),
+    radial-gradient(circle at 50% 50%, #fff3b8 0 8%, var(--back-medal, var(--accent)) 9% 18%, transparent 19%),
     radial-gradient(circle at 50% 50%, transparent 0 26%, rgba(255, 255, 255, .18) 27% 30%, transparent 31%),
-    repeating-linear-gradient(45deg, #5a3fd0 0 3px, #4430a8 3px 6px);
+    var(--back-pattern, repeating-linear-gradient(45deg, #5a3fd0 0 3px, #4430a8 3px 6px));
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .28) inset, 0 0 0 2px rgba(23, 17, 58, .9) inset, 0 2px 3px rgba(0, 0, 0, .35);
 }
 .mini-hand { gap: 0; padding-top: 2px; }
@@ -658,7 +658,7 @@ body::after { /* fine grain so the gradients don't band */
   content: ''; position: absolute; inset: 4px 0; z-index: -1; border-radius: min(48%, 200px) / min(44%, 130px);
   background:
     radial-gradient(70% 60% at 50% 40%, rgba(255, 255, 255, .07), transparent 70%),
-    radial-gradient(closest-side, #2b2170, #201857 75%, #1b144a);
+    var(--felt, radial-gradient(closest-side, #2b2170, #201857 75%, #1b144a));
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .07) inset, 0 0 0 7px rgba(10, 6, 30, .35), 0 0 0 8px rgba(255, 255, 255, .05), 0 24px 50px -26px rgba(0, 0, 0, .9);
   transition: box-shadow .4s;
 }
@@ -750,7 +750,8 @@ body::after { /* fine grain so the gradients don't band */
 
 /* Home: level chip and the daily challenge */
 .home { position: relative; }
-.home-top { position: absolute; top: calc(10px + var(--safe-t)); right: 12px; z-index: 2; }
+.home-top { position: absolute; top: calc(10px + var(--safe-t)); right: 12px; left: 12px; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; }
+.home-top > * { pointer-events: auto; }
 .level-chip {
   display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px 0 6px;
   border-radius: 99px; border: 1px solid var(--line-2); background: color-mix(in srgb, var(--surface) 85%, transparent);
@@ -889,3 +890,102 @@ body::after { /* fine grain so the gradients don't band */
   #toast { transition: none; }
   .xp-head .lvl-up { animation: none; }
 }
+
+/* ============================================================ coins and the shop */
+
+/* A coin drawn in CSS */
+.coin {
+  display: inline-block; flex: none; width: 1.15em; height: 1.15em; border-radius: 50%; vertical-align: -0.2em;
+  background: radial-gradient(circle at 35% 30%, #fff6c4 0 12%, transparent 13%), radial-gradient(circle, #ffd95a 0 52%, #e9a91f 53% 62%, #ffcf3f 63%);
+  box-shadow: 0 0 0 1px #a86d00 inset, 0 1px 2px rgba(0, 0, 0, .45);
+}
+.coin.sm { width: 1em; height: 1em; }
+.coin.xl { width: 52px; height: 52px; box-shadow: 0 0 0 2px #a86d00 inset, 0 10px 24px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+
+.coin-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 9px; border-radius: 99px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-2)); background: color-mix(in srgb, var(--surface) 85%, transparent);
+  box-shadow: 0 6px 16px -10px rgba(0, 0, 0, .8); font: 800 15px var(--font-display); color: var(--text); white-space: nowrap;
+}
+.coin-chip b { font-weight: 800; }
+.coin-chip:active:not(.static) { transform: scale(.97); }
+.coin-chip.static { min-height: 34px; box-shadow: none; }
+.bar .coin-chip { justify-self: end; }
+
+.coin-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.coin-gain { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); font-weight: 700; }
+.coin-gain b { font: 800 18px var(--font-display); color: var(--accent); }
+.coin-line .coin-chip { min-height: 36px; font-size: 14px; }
+
+/* Wallet (shop and profile) */
+.wallet-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.wallet-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wallet-text h2 { font-size: 20px; }
+.wallet-text h2 b { font-size: 30px; color: var(--accent); }
+.earn-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.earn-list li { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 12px; background: var(--bg-2); min-width: 0; }
+.earn-list b { font: 800 17px var(--font-display); color: var(--accent); }
+.earn-list span { color: var(--muted); font-size: 12.5px; }
+.wallet-sum { display: inline-flex; align-items: center; gap: 8px; }
+.wallet-sum b { color: var(--accent); }
+
+/* Shop items */
+.shop-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+.shop-item { min-width: 0; }
+.shop-btn {
+  width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px;
+  border-radius: 14px; border: 1px solid var(--line); background: var(--bg-2); text-align: center; transition: transform .12s, border-color .15s;
+}
+.shop-btn:active { transform: scale(.97); }
+.shop-item.is-worn .shop-btn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset, 0 0 18px -8px var(--accent); }
+.shop-name { font-size: 13px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.shop-tag {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 10px; border-radius: 99px; margin-top: auto;
+  background: var(--accent); color: var(--accent-ink); font: 800 13px var(--font-display);
+}
+.shop-item.is-owned .shop-tag { background: var(--surface-2); color: var(--text); }
+.shop-item.is-worn .shop-tag { background: transparent; color: var(--accent); padding: 0; }
+.shop-item.is-short .shop-tag { background: var(--surface-2); color: var(--muted); }
+.shop-item.is-short .shop-prev { opacity: .75; }
+.shop-prev { display: grid; place-items: center; height: 58px; width: 100%; }
+.prev-back { display: flex; justify-content: center; align-items: center; }
+.prev-back .card-back { width: 34px; border-radius: 4px; }
+.prev-back .card-back:first-child { transform: rotate(-9deg) translateX(5px); }
+.prev-back .card-back:last-child { transform: rotate(7deg) translateX(-5px); }
+.felt-swatch {
+  display: block; width: 72px; height: 46px; border-radius: 50%;
+  background: radial-gradient(70% 60% at 50% 40%, rgba(255, 255, 255, .1), transparent 70%), var(--felt, radial-gradient(closest-side, #2b2170, #201857 75%, #1b144a));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .1) inset, 0 0 0 4px rgba(10, 6, 30, .45), 0 8px 16px -8px rgba(0, 0, 0, .8);
+}
+.frame-badge {
+  display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  background: linear-gradient(180deg, #ffdb66, var(--accent)); color: var(--accent-ink); font: 800 16px var(--font-display);
+}
+
+/* Card backs: --back-pattern behind the medallion, --back-medal its colour. On <body> for the table, on an element for previews. */
+.back-classic { --back-pattern: repeating-linear-gradient(45deg, #5a3fd0 0 3px, #4430a8 3px 6px); --back-medal: var(--accent); }
+.back-ember  { --back-pattern: repeating-linear-gradient(45deg, #e2502f 0 3px, #b8321b 3px 6px); --back-medal: #ffd36e; }
+.back-lagoon { --back-pattern: repeating-linear-gradient(45deg, #1fa7b8 0 3px, #127c91 3px 6px); --back-medal: #a6ecff; }
+.back-jungle { --back-pattern: repeating-linear-gradient(-45deg, #2f9e5f 0 4px, #1f7445 4px 8px); --back-medal: #d0f58a; }
+.back-candy  { --back-pattern: repeating-linear-gradient(90deg, #ff6fa8 0 4px, #fff0f6 4px 8px); --back-medal: #b84dff; }
+.back-gold   { --back-pattern: repeating-conic-gradient(from 45deg, #f6c444 0 25%, #c98d12 0 50%) 0 0 / 8px 8px; --back-medal: #fff6c4; }
+
+/* Table felt */
+.table-midnight { --felt: radial-gradient(closest-side, #2b2170, #201857 75%, #1b144a); }
+.table-emerald { --felt: radial-gradient(closest-side, #1f8a57, #136a41 75%, #0e5031); }
+.table-crimson { --felt: radial-gradient(closest-side, #a8243f, #7d1730 75%, #5c0f22); }
+.table-ocean   { --felt: radial-gradient(closest-side, #1b6fae, #12508a 75%, #0b3966); }
+.table-sunset  { --felt: radial-gradient(closest-side, #ff8a5b, #c9456c 70%, #6b2370); }
+
+/* Avatar frames on .my-frame (level badge, profile, your seat in online rooms) */
+.frame-none { --frame: 0 1px 0 rgba(255, 255, 255, .45) inset, 0 -2px 0 rgba(0, 0, 0, .15) inset, 0 3px 8px -3px rgba(0, 0, 0, .6); }
+.my-frame { box-shadow: var(--frame); }
+.frame-silver  { --frame: 0 0 0 2px var(--bg), 0 0 0 4px #d9e0ee, 0 4px 10px -3px rgba(0, 0, 0, .6); }
+.frame-mint    { --frame: 0 0 0 2px var(--bg), 0 0 0 4px var(--ok), 0 0 14px 2px color-mix(in srgb, var(--ok) 55%, transparent); }
+.frame-flame   { --frame: 0 0 0 2px var(--bg), 0 0 0 4px var(--boost-2), 0 0 0 6px var(--boost), 0 0 16px 3px color-mix(in srgb, var(--boost-2) 60%, transparent); }
+.frame-rainbow { --frame: 0 0 0 2px var(--bg), 0 0 0 3.5px #ff5f7e, 0 0 0 5px #ffcf3f, 0 0 0 6.5px #5ce1a1, 0 0 0 8px #3aa6ff, 0 0 0 9.5px #b84dff; }
+.frame-crown   { --frame: 0 0 0 2px var(--bg), 0 0 0 4px #ffe17a, 0 0 0 5.5px #b47a00, 0 0 22px 4px color-mix(in srgb, var(--accent) 65%, transparent); }
+.level-chip .lv.my-frame { margin-left: 1px; }
+/* The profile badge keeps its own glow until a frame is worn. */
+.frame-none .big-level.my-frame, .big-level.my-frame.frame-none { box-shadow: 0 0 0 4px var(--bg), 0 0 0 6px color-mix(in srgb, var(--accent) 50%, transparent), 0 14px 30px -12px var(--accent); }
+.profile-wallet .panel-head { flex-wrap: wrap; }

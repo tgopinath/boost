@@ -3,6 +3,7 @@ import './cards/formats.js';
 import './cards/packs.js';
 import { boot } from './app.js';
 import { initBaniantree } from './baniantree.js';
+import { initCosmetics } from './ui/shop.js';
 
 // A picture link that fails to load shows a placeholder instead of a broken-image icon.
 document.addEventListener('error', (e) => {
@@ -11,6 +12,7 @@ document.addEventListener('error', (e) => {
   }
 }, true);
 
+initCosmetics();
 boot(document.getElementById('app'));
 initBaniantree();
 

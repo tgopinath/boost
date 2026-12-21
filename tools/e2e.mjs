@@ -75,6 +75,40 @@ async function setRules(p, picks) {
   await ctx.close();
 }
 
+/* ---------------- coins: wallet chip, shop, buying, wearing, no sideways scroll */
+for (const vp of [{ width: 360, height: 740 }, { width: 820, height: 1180 }]) {
+  const ctx = await browser.newContext({ viewport: vp, isMobile: vp.width < 700, hasTouch: vp.width < 700 });
+  const p = await newPage(ctx);
+  const wide = async () => p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  const coins = async () => Number(await p.textContent('.coin-chip b'));
+  check((await coins()) === 10, `${vp.width}px: home shows 10 coins after the first daily bonus`);
+  await p.click('.coin-chip'); await wait(400);
+  check(!(await wide()), `${vp.width}px: shop has no sideways scroll`);
+  await p.click('[data-item=back-gold]'); await wait(300);
+  check(/more coins/.test(await p.textContent('#toast')) && (await coins()) === 10, `${vp.width}px: can't buy without enough coins`);
+  await p.click('[data-act=back]'); await wait(300);
+  await p.click('[data-act=play]'); await wait(300);
+  await p.click('[data-act=start]'); await wait(900);
+  check(await autoplay(p), `${vp.width}px: a game plays to a result`);
+  check(/coins/.test(await p.textContent('.xp-card')), `${vp.width}px: result shows coins earned`);
+  check(!(await wide()), `${vp.width}px: result has no sideways scroll`);
+  await p.click('.xp-card [data-act=shop]'); await wait(400);
+  check(!!(await p.$('.shop-grid')), `${vp.width}px: the result opens the shop`);
+  if ((await coins()) < 50) {
+    // A lost game pays 8; add what a few more games would, then come back to the shop.
+    await p.evaluate(async () => { (await import('./src/progress.js')).addCoins(50); });
+    await p.reload(); await wait(700);
+    await p.click('.coin-chip'); await wait(400);
+  }
+  const have = await coins();
+  await p.click('[data-item=table-emerald]'); await wait(300);
+  check((await coins()) === have - 50, `${vp.width}px: buying spends the price`);
+  check(await p.evaluate(() => document.body.classList.contains('table-emerald')), `${vp.width}px: the bought table is worn`);
+  await p.reload(); await wait(700);
+  check(await p.evaluate(() => document.body.classList.contains('table-emerald')), `${vp.width}px: purchase survives a reload`);
+  await ctx.close();
+}
+
 /* ---------------- house rules: 3-card hands, specials, 2v2 teams, target score */
 {
   const ctx = await phone();

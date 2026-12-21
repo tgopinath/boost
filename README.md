@@ -12,7 +12,7 @@ python3 -m http.server 5317
 
 ```bash
 npx eslint@9 .                      # lint (eslint.config.mjs has no imports, nothing to install)
-node --test 'tests/*.test.mjs'      # engine, rules, tournaments, XP, daily challenge, room host
+node --test 'tests/*.test.mjs'      # engine, rules, tournaments, XP, coins and shop, daily challenge, room host
 node tools/e2e.mjs                  # headless Chrome: bots, house rules, teams, series, knockout, daily, mock online rooms
 ```
 
@@ -61,11 +61,29 @@ The bracket logic is `src/engine/tournament.js` (no nested arrays, so it fits in
 - **Daily login bonus**: 20 XP on day one, +10 a day up to 80 XP for a 7-day streak.
 - **Profile** (tap the level chip): level, streaks, trophies, the top players on this device and your account status.
 
-Progress is kept on the device. There are no coins and no ads.
+Progress is kept on the device. There are no ads.
+
+## Coins and the shop
+
+Coins are earned in play and spent on looks. There's no real money anywhere (`src/progress.js` keeps the wallet, `src/cosmetics.js` the catalog, `src/ui/shop.js` the screen).
+
+| Earn | Coins |
+|---|---|
+| Any game played | 8 (+3 for a draw) |
+| BOOST win | +20 |
+| Match to a target score, or a series | +25 |
+| Tournament champion | +50 |
+| Daily login bonus | 10 on day one, +5 a day, 40 from a 7-day streak |
+| Daily challenge | 10 for the first finish, +30 for the first win |
+| Level up | 20 × the new level (level 2 pays 40, level 5 pays 100) |
+
+The shop (tap the coin chip on home, the Shop button on a result or on the profile) sells card backs, table felts and avatar frames at 50, 120, 200, 350 and 500 coins. Each slot has a free default. A new player has 54 coins after the login bonus and three games with one win (the coins test checks this), so the first buy comes early; the 500-coin pieces take a few weeks of casual play. What you wear is set as classes on `<body>` (`back-*`, `table-*`, `frame-*`), so the table, previews and your level badge pick it up through CSS variables.
+
+The wallet is `{ earned, spent, owned, equip }` inside the progress save. The balance is `earned − spent` and never goes below 0. Copies merge by max on `earned` and `spent`, owned items are joined and `spent` is at least what they cost, so a purchase on one device is never refunded by an older copy.
 
 ## Baniantree account
 
-`index.html` loads the Baniantree SDK (`games.baniantreee.com/sdk/baniantree.js`). Inside the games site, `src/baniantree.js` awards trophies (first BOOST, Hard, lightning, big table, ten BOOSTs, party, online, host, online win, team win, match win, series win, champion, daily win, daily streak, 7-day streak, level 5/10/20), posts your total BOOST points as your best score, and saves counters plus XP, streaks and daily results to the account (merged by max on load). Played on its own, it keeps them in this browser as a guest.
+`index.html` loads the Baniantree SDK (`games.baniantreee.com/sdk/baniantree.js`). Inside the games site, `src/baniantree.js` awards trophies (first BOOST, Hard, lightning, big table, ten BOOSTs, party, online, host, online win, team win, match win, series win, champion, daily win, daily streak, 7-day streak, level 5/10/20), posts your total BOOST points as your best score, and saves counters plus XP, streaks, daily results, coins and bought items to the account (merged by max on load). Played on its own, it keeps them in this browser as a guest.
 
 ## Card system
 
@@ -109,7 +127,7 @@ The middle of the table always shows who your card goes to and how many rounds a
 - `src/engine/game.js` holds the rules (`canBoost`, simultaneous pass to the left, special cards, `declare`). It doesn't know about content.
 - `src/engine/bots.js` holds bot play and reaction times, and when bots use special cards
 - `src/engine/rules.js`, `specials.js`, `tournament.js`, `rng.js` hold house rules, special cards, series and brackets, and seeded randomness
-- `src/progress.js` and `src/daily.js` hold XP, levels, the login bonus and the daily challenge
+- `src/progress.js` and `src/daily.js` hold XP, levels, coins, the login bonus and the daily challenge; `src/cosmetics.js` and `src/ui/shop.js` hold the shop
 - `src/ui/` holds the table (pass-and-play plus bots), the deck builder and the modals
 
 ## Adding a new kind of card

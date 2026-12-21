@@ -24,8 +24,9 @@ import { seeded } from './engine/rng.js';
 import { scoreboardHTML } from './ui/table-view.js';
 import { rulesScreen } from './ui/rules-screen.js';
 import { profileScreen } from './ui/profile.js';
-import { confettiHTML, levelChipHTML, xpHTML, toast, tourneyHTML } from './ui/extras.js';
-import { getProgress, claimDailyBonus, recordGame, recordDaily } from './progress.js';
+import { shopScreen } from './ui/shop.js';
+import { confettiHTML, levelChipHTML, coinChipHTML, xpHTML, toast, tourneyHTML } from './ui/extras.js';
+import { getProgress, claimDailyBonus, recordGame, recordDaily, coinBalance } from './progress.js';
 import { dailyConfig, utcDay, shareText } from './daily.js';
 import { esc, initial, shuffle } from './util.js';
 import { btLocalResult, btTrophy } from './baniantree.js';
@@ -108,7 +109,7 @@ function home() {
     : today.won ? `Won in ${today.rounds} round${today.rounds === 1 ? '' : 's'} ✓` : `Played ${today.tries || 1}×, no BOOST yet`;
   el.innerHTML = `
   <div class="screen home">
-    <div class="home-top">${levelChipHTML(prog.xp, { streak: prog.streak })}</div>
+    <div class="home-top">${coinChipHTML(coinBalance())}${levelChipHTML(prog.xp, { streak: prog.streak })}</div>
     <main class="home-main">
       <div class="fan" aria-hidden="true">${fan.map((c, i) => cardHTML(c, { style: `--i:${i}` })).join('')}</div>
       <h1 class="logo">BOOST</h1>
@@ -132,7 +133,7 @@ function home() {
     </main>
   </div>`;
   if (bonus) {
-    toast(`<b>Daily bonus +${bonus.bonus} XP</b>${bonus.streak > 1 ? ` · ${bonus.streak}-day streak 🔥` : ''}${bonus.leveledUp ? ` · Level ${bonus.level}!` : ''}`);
+    toast(`<b>Daily bonus +${bonus.bonus} XP · +${bonus.coins} coins</b>${bonus.streak > 1 ? ` · ${bonus.streak}-day streak 🔥` : ''}${bonus.leveledUp ? ` · Level ${bonus.level}!` : ''}`);
     if (bonus.streak >= 7) btTrophy('week-streak', 'Seven-day streak', '📆');
     levelTrophies(bonus.level);
   }
@@ -142,7 +143,8 @@ function home() {
     else if (act === 'host') hostFlow();
     else if (act === 'join') joinFlow('');
     else if (act === 'daily') startDaily();
-    else if (act === 'profile') profileScreen(screen(), { onBack: home });
+    else if (act === 'profile') profileScreen(screen(), { onBack: home, onShop: () => shopScreen(screen(), { onBack: home }) });
+    else if (act === 'shop') shopScreen(screen(), { onBack: home });
     else if (act === 'decks') openBuilder(screen(), { onBack: home });
     else if (act === 'rules') openModal({ title: 'How to play', body: HOW_TO_PLAY });
   };
@@ -641,7 +643,7 @@ function resultScreen({ winner, game, level, rules, list, teams, current }) {
         : `<p class="lede">Nobody collected ${rules.handSize} of a kind in ${game.maxRounds} rounds. It's a draw, so nobody scores.</p>`}
       ${tourLine ? `<p class="hint">${esc(tourLine)}</p>` : ''}
       ${tour ? tourneyHTML(tour, { meKeys }) : ''}
-      ${xpHTML(xp)}
+      ${xpHTML(xp, { shop: !tour && !rules.target })}
       <div id="board">${board()}</div>
       <section class="others">
         <h2>${winner ? 'Everyone else' : 'Final hands'}</h2>
@@ -660,6 +662,7 @@ function resultScreen({ winner, game, level, rules, list, teams, current }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'again') nextLocalGame();
     else if (act === 'setup') setupScreen();
+    else if (act === 'shop') shopScreen(screen(), { onBack: setupScreen });
     else if (act === 'reset-scores' && confirm(rules.target ? 'Start the match again from 0?' : 'Reset everyone\'s points to 0?')) {
       if (rules.target) resetMatch(); else save('scores', {});
       el.querySelector('#board').innerHTML = board(false);
@@ -696,6 +699,7 @@ function dailyResult(cfg, { winner, game, level }) {
   const g = recordGame({ won, draw: !winner, points: won ? points : 0 });
   xp.lines.push(...g.lines);
   xp.xp = g.xp; xp.level = g.level; xp.leveledUp = res.leveledUp || g.leveledUp;
+  xp.coins = res.coins + g.coins; xp.coinLines = [...res.coinLines, ...g.coinLines]; xp.balance = g.balance;
   if (won) btTrophy('daily-win', 'Daily challenge won', '📅');
   if (res.streak >= 3) btTrophy('daily-streak', 'Three dailies in a row', '🗓️');
   levelTrophies(xp.level);
@@ -722,6 +726,7 @@ function dailyResult(cfg, { winner, game, level }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'retry') startDaily();
     else if (act === 'home') home();
+    else if (act === 'shop') shopScreen(screen(), { onBack: home });
     else if (act === 'share') {
       const text = shareText(cfg, best);
       const url = location.origin + location.pathname;

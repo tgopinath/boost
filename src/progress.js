@@ -1,12 +1,22 @@
-// XP, levels, the daily login bonus and daily-challenge results. Stored on this device
+// XP, levels, coins, the daily login bonus and daily-challenge results. Stored on this device
 // (localStorage). baniantree.js also keeps a copy in the player's Baniantree account.
 
 import { load, save } from './storage.js';
+import { getItem, DEFAULTS } from './cosmetics.js';
 
 export const XP = {
   played: 10, draw: 5, win: 30, matchWin: 40, champion: 80,
   dailyDone: 20, dailyWin: 60,
 };
+
+/** Coins for the same events. levelUp is per level reached: level 2 pays 40, level 5 pays 100. */
+export const COINS = {
+  played: 8, draw: 3, win: 20, matchWin: 25, champion: 50,
+  dailyDone: 10, dailyWin: 30, levelUp: 20,
+};
+
+/** Login coins for a streak of `streak` days: 10 on day 1, +5 a day, 40 from day 7. */
+export const dailyCoinsFor = (streak) => 10 + 5 * (Math.min(Math.max(streak, 1), 7) - 1);
 
 /** XP needed to reach a level: 0, 100, 300, 600, 1000, … */
 export const xpForLevel = (level) => 50 * level * (level - 1);
@@ -41,7 +51,15 @@ export function dayBefore(key) {
 const EMPTY = () => ({
   xp: 0, streak: 0, lastDay: '', games: 0, wins: 0,
   daily: { results: {}, streak: 0, lastWon: '' }, trophies: {},
+  // Coins: the balance is earned - spent, so two devices can merge by max without minting coins.
+  wallet: { earned: 0, spent: 0, owned: [], equip: { ...DEFAULTS } },
 });
+
+const ownedPrice = (owned) => owned.reduce((a, id) => a + (getItem(id)?.price || 0), 0);
+const canWear = (w, id, slot) => {
+  const it = getItem(id);
+  return !!it && it.slot === slot && (it.price === 0 || w.owned.includes(id));
+};
 
 let state = normalize(load('progress', null));
 const listeners = new Set();
@@ -57,6 +75,16 @@ function normalize(s) {
     out.daily.lastWon = typeof s.daily.lastWon === 'string' ? s.daily.lastWon : '';
   }
   if (s.trophies && typeof s.trophies === 'object') out.trophies = { ...s.trophies };
+  const w = s.wallet;
+  if (w && typeof w === 'object') {
+    for (const k of ['earned', 'spent']) if (Number.isFinite(w[k]) && w[k] >= 0) out.wallet[k] = Math.floor(w[k]);
+    if (Array.isArray(w.owned)) out.wallet.owned = [...new Set(w.owned.filter((id) => getItem(id)?.price > 0))];
+    // What was bought was paid for, even if an older copy lost track of it.
+    out.wallet.spent = Math.max(out.wallet.spent, ownedPrice(out.wallet.owned));
+    if (w.equip && typeof w.equip === 'object') {
+      for (const slot of Object.keys(DEFAULTS)) if (canWear(out.wallet, w.equip[slot], slot)) out.wallet.equip[slot] = w.equip[slot];
+    }
+  }
   return out;
 }
 
@@ -71,23 +99,78 @@ function commit() {
 export const getProgress = () => state;
 export const onProgress = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 
-/** Adds XP. Returns { gained, xp, level, leveledUp }. */
+/* ------------------------------------------------------------------ coins */
+
+/** Coins you can spend. Never below 0. */
+export const coinBalance = (s = state) => Math.max(0, s.wallet.earned - s.wallet.spent);
+export const isOwned = (id) => { const it = getItem(id); return !!it && (it.price === 0 || state.wallet.owned.includes(id)); };
+export const getEquipped = () => ({ ...state.wallet.equip });
+
+function earn(n) { const c = Math.max(0, Math.floor(n) || 0); state.wallet.earned += c; return c; }
+
+/** Adds coins (e.g. a gift). Returns the new balance. */
+export function addCoins(n) { earn(n); commit(); return coinBalance(); }
+
+/**
+ * Buys a shop item and puts it on. Returns { ok, reason?, balance }.
+ * reason: 'unknown' (no such item), 'owned' (already yours), 'short' (not enough coins).
+ */
+export function buyItem(id) {
+  const it = getItem(id);
+  if (!it) return { ok: false, reason: 'unknown', balance: coinBalance() };
+  if (isOwned(id)) return { ok: false, reason: 'owned', balance: coinBalance() };
+  if (coinBalance() < it.price) return { ok: false, reason: 'short', balance: coinBalance() };
+  state.wallet.spent += it.price;
+  state.wallet.owned.push(id);
+  state.wallet.equip[it.slot] = id;
+  commit();
+  return { ok: true, balance: coinBalance() };
+}
+
+/** Puts on an item you own (or a free one). Returns true when it changed. */
+export function equipItem(id) {
+  const it = getItem(id);
+  if (!it || !isOwned(id) || state.wallet.equip[it.slot] === id) return false;
+  state.wallet.equip[it.slot] = id;
+  commit();
+  return true;
+}
+
+/* ------------------------------------------------------------------ XP */
+
+/** Coins for every level between `from` (exclusive) and `to` (inclusive). */
+export const levelUpCoins = (from, to) => {
+  let c = 0;
+  for (let l = from + 1; l <= to; l++) c += COINS.levelUp * l;
+  return c;
+};
+
+/** Adds XP, plus coins for any level reached. Returns { gained, xp, level, leveledUp, levelCoins }. */
 export function addXP(n) {
   const before = levelFor(state.xp);
   state.xp += Math.max(0, Math.round(n));
   const level = levelFor(state.xp);
+  const levelCoins = earn(levelUpCoins(before, level));
   commit();
-  return { gained: Math.round(n), xp: state.xp, level, leveledUp: level > before };
+  return { gained: Math.round(n), xp: state.xp, level, leveledUp: level > before, levelCoins };
 }
 
-/** Once a day: returns { bonus, streak, level, leveledUp } the first time, then null. */
+/** Adds coin lines to an XP result: coins (total this time), coinLines, balance. */
+function withCoins(r, coinLines) {
+  const lines = coinLines.filter((l) => l.coins > 0);
+  if (r.levelCoins) lines.push({ label: `Level ${r.level}`, coins: r.levelCoins });
+  return { ...r, coinLines: lines, coins: lines.reduce((a, l) => a + l.coins, 0), balance: coinBalance() };
+}
+
+/** Once a day: returns { bonus, coins, streak, level, leveledUp } the first time, then null. coins includes level-ups. */
 export function claimDailyBonus(today = localDay()) {
   if (state.lastDay === today) return null;
   state.streak = state.lastDay === dayBefore(today) ? state.streak + 1 : 1;
   state.lastDay = today;
   const bonus = dailyBonusFor(state.streak);
+  const loginCoins = earn(dailyCoinsFor(state.streak));
   const r = addXP(bonus);
-  return { bonus, streak: state.streak, level: r.level, leveledUp: r.leveledUp };
+  return { bonus, coins: loginCoins + r.levelCoins, streak: state.streak, level: r.level, leveledUp: r.leveledUp };
 }
 
 /**
@@ -95,33 +178,35 @@ export function claimDailyBonus(today = localDay()) {
  * won: a human on this device (or their team) won. points: BOOST points scored.
  */
 export function recordGame({ won = false, draw = false, points = 0, matchWon = false, champion = false } = {}) {
-  const lines = [{ label: 'Game played', xp: XP.played }];
-  if (won) lines.push({ label: 'BOOST', xp: XP.win + Math.floor(points / 2) });
-  else if (draw) lines.push({ label: 'Draw', xp: XP.draw });
-  if (matchWon) lines.push({ label: 'Match won', xp: XP.matchWin });
-  if (champion) lines.push({ label: 'Champion', xp: XP.champion });
+  const lines = [{ label: 'Game played', xp: XP.played, coins: COINS.played }];
+  if (won) lines.push({ label: 'BOOST', xp: XP.win + Math.floor(points / 2), coins: COINS.win });
+  else if (draw) lines.push({ label: 'Draw', xp: XP.draw, coins: COINS.draw });
+  if (matchWon) lines.push({ label: 'Match won', xp: XP.matchWin, coins: COINS.matchWin });
+  if (champion) lines.push({ label: 'Champion', xp: XP.champion, coins: COINS.champion });
   state.games++;
   if (won) state.wins++;
+  for (const l of lines) earn(l.coins);
   const total = lines.reduce((a, l) => a + l.xp, 0);
-  return { ...addXP(total), lines };
+  return withCoins({ ...addXP(total), lines }, lines);
 }
 
 /** A daily challenge finished. Keeps the best result of the day. */
 export function recordDaily(dateKey, { won, rounds, points }) {
   const prev = state.daily.results[dateKey];
   const lines = [];
-  if (!prev) lines.push({ label: 'Daily challenge', xp: XP.dailyDone });
+  if (!prev) lines.push({ label: 'Daily challenge', xp: XP.dailyDone, coins: COINS.dailyDone });
   if (won && !prev?.won) {
-    lines.push({ label: 'Daily win', xp: XP.dailyWin });
+    lines.push({ label: 'Daily win', xp: XP.dailyWin, coins: COINS.dailyWin });
     state.daily.streak = state.daily.lastWon === utcDayBefore(dateKey) ? state.daily.streak + 1 : 1;
     state.daily.lastWon = dateKey;
   }
   const better = !prev || (won && (!prev.won || rounds < prev.rounds));
   if (better) state.daily.results[dateKey] = { won: !!won, rounds, points: points || 0, tries: (prev?.tries || 0) + 1 };
   else state.daily.results[dateKey] = { ...prev, tries: (prev.tries || 0) + 1 };
+  for (const l of lines) earn(l.coins);
   const total = lines.reduce((a, l) => a + l.xp, 0);
-  const r = total ? addXP(total) : (commit(), { gained: 0, xp: state.xp, level: levelFor(state.xp), leveledUp: false });
-  return { ...r, lines, best: state.daily.results[dateKey], streak: state.daily.streak };
+  const r = total ? addXP(total) : (commit(), { gained: 0, xp: state.xp, level: levelFor(state.xp), leveledUp: false, levelCoins: 0 });
+  return withCoins({ ...r, lines, best: state.daily.results[dateKey], streak: state.daily.streak }, lines);
 }
 
 export function utcDayBefore(key) {
@@ -137,7 +222,11 @@ export function noteTrophy(id, title, emoji) {
   return true;
 }
 
-/** Merges a copy from the cloud: XP and counts by max, days by the later one, records joined. */
+/**
+ * Merges a copy from the cloud: XP and counts by max, days by the later one, records joined.
+ * Coins: earned and spent by max, items joined (and spent is at least what they cost), so a
+ * purchase on one device is never refunded by an older copy and coins can't go negative.
+ */
 export function mergeProgress(remote) {
   const r = normalize(remote);
   state.xp = Math.max(state.xp, r.xp);
@@ -150,6 +239,13 @@ export function mergeProgress(remote) {
     if (!mine || (v.won && (!mine.won || v.rounds < mine.rounds))) state.daily.results[d] = v;
   }
   state.trophies = { ...r.trophies, ...state.trophies };
+  const w = state.wallet;
+  w.earned = Math.max(w.earned, r.wallet.earned);
+  w.owned = [...new Set([...w.owned, ...r.wallet.owned])];
+  w.spent = Math.max(w.spent, r.wallet.spent, ownedPrice(w.owned));
+  for (const slot of Object.keys(DEFAULTS)) {
+    if (w.equip[slot] === DEFAULTS[slot] && canWear(w, r.wallet.equip[slot], slot)) w.equip[slot] = r.wallet.equip[slot];
+  }
   commit();
 }
 
