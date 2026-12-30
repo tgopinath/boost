@@ -989,3 +989,18 @@ body::after { /* fine grain so the gradients don't band */
 /* The profile badge keeps its own glow until a frame is worn. */
 .frame-none .big-level.my-frame, .big-level.my-frame.frame-none { box-shadow: 0 0 0 4px var(--bg), 0 0 0 6px color-mix(in srgb, var(--accent) 50%, transparent), 0 14px 30px -12px var(--accent); }
 .profile-wallet .panel-head { flex-wrap: wrap; }
+
+/* Global leaderboards */
+.lb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lb-row { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.lb-row.mine { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.lb-pos { width: 26px; flex: none; text-align: center; font-family: var(--font-display); font-weight: 800; color: var(--muted); }
+.lb-pos.top1 { color: #ffd23f; } .lb-pos.top2 { color: #dfe3f5; } .lb-pos.top3 { color: #ff9a3c; }
+.lb-av { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 800; object-fit: cover; }
+.lb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.lb-you { flex: none; padding: 2px 6px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 800; text-transform: uppercase; }
+.lb-val { flex: none; font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+.lb-gap { text-align: center; color: var(--muted); }
+.lb-note { align-items: center; text-align: center; }
+.lb-big { margin: 0; font-family: var(--font-display); font-size: 28px; font-weight: 800; color: var(--accent); }
+.hint a { color: var(--accent); font-weight: 700; }

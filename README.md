@@ -85,6 +85,10 @@ The wallet is `{ earned, spent, owned, equip }` inside the progress save. The ba
 
 `index.html` loads the Baniantree SDK (`games.baniantreee.com/sdk/baniantree.js`). Inside the games site, `src/baniantree.js` awards trophies (first BOOST, Hard, lightning, big table, ten BOOSTs, party, online, host, online win, team win, match win, series win, champion, daily win, daily streak, 7-day streak, level 5/10/20), posts your total BOOST points as your best score, and saves counters plus XP, streaks, daily results, coins and bought items to the account (merged by max on load). Played on its own, it keeps them in this browser as a guest.
 
+### Global leaderboards
+
+Home → **Leaderboards** (`src/ui/ranks.js`) shows two shared Baniantree boards: **BOOST wins** (games won against bots and online, all time) and **Daily challenge** (fewest rounds to win today's deal; the day follows the challenge's UTC date). `src/baniantree.js` posts them through the SDK's `submitScore`: inside the games site to the player's Baniantree account, on its own as a guest from this browser. Firestore rules (in the games site repo) cap each board and only let a player raise their own entry. Offline, the screen shows this device's best and a friendly note; the win count is posted again the next time the game opens online. The daily result screen links to today's board.
+
 ## Card system
 
 Cards can show any content. A card is data:

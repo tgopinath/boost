@@ -21,6 +21,23 @@ function award(id, title, emoji) {
 export const btTrophy = award;
 function btScore(n) { try { if (n > 0) sdk()?.score(n)?.catch(() => {}); } catch (e) {} }
 
+/* Global leaderboards (shared Baniantree boards): total BOOST wins, and fewest rounds
+   to win today's daily challenge. The SDK keeps a local copy when offline. */
+function lbSubmit(board, value, opts) {
+  try { if (value > 0) sdk()?.submitScore?.(board, value, opts)?.catch(() => {}); } catch (e) {}
+}
+/** A won daily challenge: rounds it took, for the day's board (dateKey is the challenge's UTC date). */
+export function btDailyWin(dateKey, rounds) { lbSubmit('boost-daily', rounds, { date: dateKey }); }
+/** Top scores for the Leaderboards screen, or null if the SDK isn't there (offline / blocked). */
+export async function btTopScores(board, opts) {
+  try { const bt = sdk(); return bt?.topScores ? await bt.topScores(board, opts) : null; } catch (e) { return null; }
+}
+export function btLocalBest(board, opts) {
+  try { return sdk()?.localBest?.(board, opts) ?? null; } catch (e) { return null; }
+}
+/** Wins counted for the leaderboard (games won against bots on this device and online). */
+export const btWins = () => C.wins;
+
 let cloudReady = false;
 let cloudTimer = null;
 function cloudSave() {
@@ -39,6 +56,7 @@ function won({ hard, players, round, points }) {
   if (players >= 6) award('big-table', 'Big table win', '🎪');
   if (C.wins >= 10) award('ten-boosts', 'Ten BOOSTs', '🔟');
   btScore(C.points);
+  lbSubmit('boost-wins', C.wins);
 }
 
 /** A finished game on this device. */
@@ -70,13 +88,16 @@ export function btOnlineResult({ key, iWon, isHost, level, players, round, point
 async function cloudLoad() {
   try {
     const bt = sdk();
-    if (!bt || !(await bt.ready()).embedded) return;
+    if (!bt) return;
+    // Standalone too: post the win count to the global board (only raises it).
+    if (!(await bt.ready()).embedded) { lbSubmit('boost-wins', C.wins); return; }
     const d = await bt.load();
     if (d && d.v === 1) for (const k of Object.keys(ZERO)) if (Number.isFinite(d[k])) C[k] = Math.max(C[k], d[k]);
     if (d && d.v === 1 && d.p) mergeProgress(d.p);
     cloudReady = true;
     persist();
     btScore(C.points);
+    lbSubmit('boost-wins', C.wins);
   } catch (e) {}
 }
 

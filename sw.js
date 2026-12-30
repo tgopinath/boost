@@ -1,7 +1,7 @@
 // Offline support. Network first, so a new deploy shows up at once; the cache is the
 // fallback when there is no connection. Bots and pass-and-play then work offline.
 // Online rooms, the Baniantree account and Firebase are never cached.
-const CACHE = 'boost-v3';
+const CACHE = 'boost-v4';
 const SHELL = [
   './',
   'index.html',
@@ -38,6 +38,7 @@ const SHELL = [
   'src/ui/modal.js',
   'src/ui/online.js',
   'src/ui/profile.js',
+  'src/ui/ranks.js',
   'src/ui/rules-screen.js',
   'src/ui/shop.js',
   'src/ui/table-view.js',

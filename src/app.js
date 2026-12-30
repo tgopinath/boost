@@ -29,7 +29,8 @@ import { confettiHTML, levelChipHTML, coinChipHTML, xpHTML, toast, tourneyHTML }
 import { getProgress, claimDailyBonus, recordGame, recordDaily, coinBalance } from './progress.js';
 import { dailyConfig, utcDay, shareText } from './daily.js';
 import { esc, initial, shuffle } from './util.js';
-import { btLocalResult, btTrophy } from './baniantree.js';
+import { btDailyWin, btLocalResult, btTrophy } from './baniantree.js';
+import { ranksScreen } from './ui/ranks.js';
 
 const MAX_PLAYERS = 8;
 const MIN_PLAYERS = 2;
@@ -129,6 +130,7 @@ function home() {
           <button class="btn btn-ghost" data-act="decks">Card decks</button>
           <button class="btn btn-ghost" data-act="rules">How to play</button>
         </div>
+        <button class="btn btn-ghost block" data-act="ranks">🏆 Leaderboards</button>
       </div>
     </main>
   </div>`;
@@ -147,6 +149,7 @@ function home() {
     else if (act === 'shop') shopScreen(screen(), { onBack: home });
     else if (act === 'decks') openBuilder(screen(), { onBack: home });
     else if (act === 'rules') openModal({ title: 'How to play', body: HOW_TO_PLAY });
+    else if (act === 'ranks') ranksScreen(screen(), { onBack: home });
   };
 }
 
@@ -700,7 +703,7 @@ function dailyResult(cfg, { winner, game, level }) {
   xp.lines.push(...g.lines);
   xp.xp = g.xp; xp.level = g.level; xp.leveledUp = res.leveledUp || g.leveledUp;
   xp.coins = res.coins + g.coins; xp.coinLines = [...res.coinLines, ...g.coinLines]; xp.balance = g.balance;
-  if (won) btTrophy('daily-win', 'Daily challenge won', '📅');
+  if (won) { btTrophy('daily-win', 'Daily challenge won', '📅'); btDailyWin(cfg.dateKey, game.round); }
   if (res.streak >= 3) btTrophy('daily-streak', 'Three dailies in a row', '🗓️');
   levelTrophies(xp.level);
   const best = res.best;
@@ -717,6 +720,7 @@ function dailyResult(cfg, { winner, game, level }) {
       <div class="result-actions">
         <button class="btn btn-primary btn-lg block" data-act="share">Share result</button>
         <button class="btn block" data-act="retry">Try again</button>
+        <button class="btn btn-ghost block" data-act="ranks">Today's leaderboard</button>
         <button class="btn btn-ghost block" data-act="home">Home</button>
       </div>
     </main>
@@ -726,6 +730,7 @@ function dailyResult(cfg, { winner, game, level }) {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'retry') startDaily();
     else if (act === 'home') home();
+    else if (act === 'ranks') ranksScreen(screen(), { onBack: home, board: 'boost-daily' });
     else if (act === 'shop') shopScreen(screen(), { onBack: home });
     else if (act === 'share') {
       const text = shareText(cfg, best);
