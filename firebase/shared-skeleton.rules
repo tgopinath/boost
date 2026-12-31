@@ -1,0 +1,23 @@
+rules_version = '2';
+// Stand-in for the shared gopinath-apps rules, used by the local rules tests on a fresh clone.
+// The real file holds other apps' blocks and is not kept in this public repo: put a copy at
+// firebase/firestore.live-snapshot.local.rules (git-ignored) to test against it, and deploys always
+// merge into the LIVE rules (firebase/scripts/merge-rules.mjs).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── OTHER APP (begin) — stands in for every other app's block.
+    match /other_things/{id} {
+      allow read: if true;
+      allow write: if request.auth != null && request.resource.data.owner == request.auth.uid;
+    }
+    // ── OTHER APP (end)
+
+    match /users/{uid}/{rest=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

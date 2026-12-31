@@ -6,7 +6,7 @@
 // API: ready() → uid · get(path) · set(path, data, merge) · del(path) · list(colPath)
 //      watchDoc(path, cb) → unsubscribe · watchCol(colPath, cb) → unsubscribe
 
-import { FIREBASE_CONFIG, FIREBASE_SDK } from './firebase-config.js';
+import { firebase, currentUser } from './fb.js';
 import { uid as makeId } from '../util.js';
 
 /** Firestore rejects undefined; everything we store is plain JSON anyway. */
@@ -45,21 +45,14 @@ export function getStore() {
 /* ------------------------------------------------------------------ firebase */
 
 async function firebaseStore() {
-  const [{ initializeApp, getApps }, auth, fs] = await Promise.all([
-    import(`${FIREBASE_SDK}/firebase-app.js`),
-    import(`${FIREBASE_SDK}/firebase-auth.js`),
-    import(`${FIREBASE_SDK}/firebase-firestore.js`),
-  ]);
-  const app = getApps().find((a) => a.name === 'boost') || initializeApp(FIREBASE_CONFIG, 'boost');
-  const a = auth.getAuth(app);
-  const db = fs.getFirestore(app);
-  const user = a.currentUser || (await auth.signInAnonymously(a)).user;
+  const { db, auth, F: fs } = await firebase();
+  const user = await currentUser();
   const ref = (p) => fs.doc(db, p);
   const snapRows = (snap) => snap.docs.map((d) => ({ id: d.id, data: d.data() }));
 
   return {
     kind: 'firebase',
-    uid: user.uid,
+    get uid() { return auth.currentUser?.uid || user.uid; }, // a switch to a Google account changes it
     get: async (p) => { const s = await fs.getDoc(ref(p)); return s.exists() ? s.data() : null; },
     set: (p, data, merge = false) => fs.setDoc(ref(p), clean(data), { merge }),
     create: (p, data) => fs.setDoc(ref(p), clean(data)),

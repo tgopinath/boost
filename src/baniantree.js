@@ -43,11 +43,28 @@ let cloudTimer = null;
 function cloudSave() {
   if (!cloudReady) return;
   clearTimeout(cloudTimer);
-  cloudTimer = setTimeout(() => { try { sdk()?.save({ v: 1, ...C, p: getProgress() })?.catch(() => {}); } catch (e) {} }, 1500);
+  cloudTimer = setTimeout(() => { try { sdk()?.save(btSaveBlob())?.catch(() => {}); } catch (e) {} }, 1500);
 }
 function persist() { save('account', C); cloudSave(); }
 
-function won({ hard, players, round, points }) {
+/* Wins also count for your club (src/social.js listens). */
+const winListeners = new Set();
+/** fn({ online, points }) after every BOOST you win. Returns an unsubscribe function. */
+export function onBtWin(fn) { winListeners.add(fn); return () => winListeners.delete(fn); }
+
+/** The save blob kept in the account: counters plus the whole progress (XP, coins, items, dailies). */
+export const btSaveBlob = () => ({ v: 1, ...C, p: getProgress() });
+
+/** Merges a save blob from the account (counters and progress by max; nothing earned is lost). */
+export function btMergeBlob(d) {
+  if (!d || d.v !== 1) return;
+  for (const k of Object.keys(ZERO)) if (Number.isFinite(d[k])) C[k] = Math.max(C[k], d[k]);
+  save('account', C);
+  if (d.p) mergeProgress(d.p);
+}
+
+function won({ hard, players, round, points, online = false }) {
+  for (const fn of winListeners) { try { fn({ online, points }); } catch (e) {} }
   C.wins++;
   C.points += Math.max(0, points || 0);
   award('first-boost', 'First BOOST', '🃏');
@@ -80,7 +97,7 @@ export function btOnlineResult({ key, iWon, isHost, level, players, round, point
     C.online++;
     award('online', 'Online room played', '🌐');
     if (isHost) { C.hosted++; award('host', 'Room host', '🏠'); }
-    if (iWon) { C.onlineWins++; award('online-win', 'Online BOOST', '🏆'); won({ hard: level === 'hard', players, round, points }); }
+    if (iWon) { C.onlineWins++; award('online-win', 'Online BOOST', '🏆'); won({ hard: level === 'hard', players, round, points, online: true }); }
     persist();
   } catch (e) {}
 }
@@ -91,9 +108,7 @@ async function cloudLoad() {
     if (!bt) return;
     // Standalone too: post the win count to the global board (only raises it).
     if (!(await bt.ready()).embedded) { lbSubmit('boost-wins', C.wins); return; }
-    const d = await bt.load();
-    if (d && d.v === 1) for (const k of Object.keys(ZERO)) if (Number.isFinite(d[k])) C[k] = Math.max(C[k], d[k]);
-    if (d && d.v === 1 && d.p) mergeProgress(d.p);
+    btMergeBlob(await bt.load());
     cloudReady = true;
     persist();
     btScore(C.points);

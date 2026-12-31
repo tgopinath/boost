@@ -4,6 +4,9 @@
 import { load, save } from './storage.js';
 import { getItem, DEFAULTS } from './cosmetics.js';
 
+/** How many claimed gift ids the wallet remembers (gifts expire after 7 days, 5 a day per sender). */
+const CLAIMED_KEEP = 80;
+
 export const XP = {
   played: 10, draw: 5, win: 30, matchWin: 40, champion: 80,
   dailyDone: 20, dailyWin: 60,
@@ -52,13 +55,14 @@ const EMPTY = () => ({
   xp: 0, streak: 0, lastDay: '', games: 0, wins: 0,
   daily: { results: {}, streak: 0, lastWon: '' }, trophies: {},
   // Coins: the balance is earned - spent, so two devices can merge by max without minting coins.
-  wallet: { earned: 0, spent: 0, owned: [], equip: { ...DEFAULTS } },
+  // gifts: items other players gave you (they don't count as spent). claimed: gift ids already paid out.
+  wallet: { earned: 0, spent: 0, owned: [], gifts: [], claimed: [], equip: { ...DEFAULTS } },
 });
 
 const ownedPrice = (owned) => owned.reduce((a, id) => a + (getItem(id)?.price || 0), 0);
 const canWear = (w, id, slot) => {
   const it = getItem(id);
-  return !!it && it.slot === slot && (it.price === 0 || w.owned.includes(id));
+  return !!it && it.slot === slot && (it.price === 0 || w.owned.includes(id) || w.gifts.includes(id));
 };
 
 let state = normalize(load('progress', null));
@@ -79,6 +83,8 @@ function normalize(s) {
   if (w && typeof w === 'object') {
     for (const k of ['earned', 'spent']) if (Number.isFinite(w[k]) && w[k] >= 0) out.wallet[k] = Math.floor(w[k]);
     if (Array.isArray(w.owned)) out.wallet.owned = [...new Set(w.owned.filter((id) => getItem(id)?.price > 0))];
+    if (Array.isArray(w.gifts)) out.wallet.gifts = [...new Set(w.gifts.filter((id) => getItem(id)?.price > 0))];
+    if (Array.isArray(w.claimed)) out.wallet.claimed = w.claimed.filter((id) => typeof id === 'string').slice(-CLAIMED_KEEP);
     // What was bought was paid for, even if an older copy lost track of it.
     out.wallet.spent = Math.max(out.wallet.spent, ownedPrice(out.wallet.owned));
     if (w.equip && typeof w.equip === 'object') {
@@ -103,7 +109,30 @@ export const onProgress = (fn) => { listeners.add(fn); return () => listeners.de
 
 /** Coins you can spend. Never below 0. */
 export const coinBalance = (s = state) => Math.max(0, s.wallet.earned - s.wallet.spent);
-export const isOwned = (id) => { const it = getItem(id); return !!it && (it.price === 0 || state.wallet.owned.includes(id)); };
+export const isOwned = (id) => {
+  const it = getItem(id);
+  return !!it && (it.price === 0 || state.wallet.owned.includes(id) || state.wallet.gifts.includes(id));
+};
+
+/** Coins paid out instead when a gifted item is one you already have. */
+export const GIFT_DUPLICATE_COINS = 10;
+
+/**
+ * Pays out a gift you claimed: { kind: 'coins', amount } or { kind: 'item', item }.
+ * Each gift id pays once, even if the claim is repeated or a copy from another device merges in.
+ * Returns { coins, item } (what you got) or null when this gift was already paid.
+ */
+export function receiveGift(giftId, { kind, amount, item }) {
+  const w = state.wallet;
+  if (!giftId || w.claimed.includes(giftId)) return null;
+  w.claimed = [...w.claimed, giftId].slice(-CLAIMED_KEEP);
+  let got = { coins: 0, item: null };
+  if (kind === 'item' && getItem(item) && !isOwned(item)) { w.gifts.push(item); got = { coins: 0, item }; }
+  else if (kind === 'item') got = { coins: earn(GIFT_DUPLICATE_COINS), item: null };
+  else got = { coins: earn(Math.min(Math.max(0, amount || 0), 100)), item: null };
+  commit();
+  return got;
+}
 export const getEquipped = () => ({ ...state.wallet.equip });
 
 function earn(n) { const c = Math.max(0, Math.floor(n) || 0); state.wallet.earned += c; return c; }
@@ -242,6 +271,8 @@ export function mergeProgress(remote) {
   const w = state.wallet;
   w.earned = Math.max(w.earned, r.wallet.earned);
   w.owned = [...new Set([...w.owned, ...r.wallet.owned])];
+  w.gifts = [...new Set([...w.gifts, ...r.wallet.gifts])];
+  w.claimed = [...new Set([...w.claimed, ...r.wallet.claimed])].slice(-CLAIMED_KEEP);
   w.spent = Math.max(w.spent, r.wallet.spent, ownedPrice(w.owned));
   for (const slot of Object.keys(DEFAULTS)) {
     if (w.equip[slot] === DEFAULTS[slot] && canWear(w, r.wallet.equip[slot], slot)) w.equip[slot] = r.wallet.equip[slot];

@@ -7,6 +7,15 @@ const pw = require('playwright-core');
 const BASE = process.argv[2] || 'http://localhost:5317/';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await pw.chromium.launch({ channel: 'chrome', headless: true });
+// Every context: past the guest-or-Google screen (tested in firebase/e2e), and no live Firebase or
+// Baniantree SDK traffic. Mock rooms (?mock=1) don't need either.
+const newContext = browser.newContext.bind(browser);
+browser.newContext = async (opts) => {
+  const ctx = await newContext(opts);
+  await ctx.addInitScript(() => { try { localStorage.setItem('boost.v1.login', '"guest"'); } catch { /* opaque origin */ } });
+  await ctx.route(/(gstatic\.com\/firebasejs|games\.baniantreee\.com|(?<!fonts\.)googleapis\.com)/, (r) => r.abort());
+  return ctx;
+};
 const errors = [];
 let failed = 0;
 

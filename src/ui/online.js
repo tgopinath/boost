@@ -5,6 +5,7 @@
 import { cardHTML } from '../cards/render.js';
 import { canBoost, bestSet } from '../engine/game.js';
 import { getStore, explain } from '../online/store.js';
+import { recordFriends } from '../social.js';
 import {
   roomPath, handPath, movePath, joinRoom, leaveRoom, normalizeCode, isValidCode, joinLink, CODE_LENGTH,
 } from '../online/rooms.js';
@@ -381,6 +382,8 @@ export function startOnlineTable(el, { store, code, host = null, makeDeck = null
     if (played && (room.draw || w)) {
       btOnlineResult({ key: `${code}:${room.gameId}`, iWon, isHost: !!host, level: level.id, players: room.seats.length, round: room.round, points: w?.points || 0 });
       if (!xpSeen.has(room.gameId)) {
+        // The other humans at this table become friends you can send a daily gift to.
+        if (store.kind === 'firebase') recordFriends(code, room.seats).catch(() => {});
         xpSeen.set(room.gameId, recordGame({ won: iWon, draw: !!room.draw, points: iWon ? w.points || 0 : 0, matchWon: iWonMatch, champion: iChamp }));
         if (iWon && teams) btTrophy('team-win', '2v2 team win', '🤝');
         if (iWonMatch) btTrophy('match-win', `Match to ${mw.target}`, '🎯');

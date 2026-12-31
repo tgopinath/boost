@@ -1,0 +1,19 @@
+{
+  "name": "boost-firebase",
+  "private": true,
+  "description": "BOOST's Firestore rules block, rules tests and the emulator e2e. The game itself has no build step and needs none of this.",
+  "type": "module",
+  "scripts": {
+    "rules:local": "node scripts/splice-local.mjs",
+    "rules:merge": "node scripts/merge-rules.mjs",
+    "test:rules": "node scripts/splice-local.mjs && sh scripts/with-java.sh firebase emulators:exec --only auth,firestore --project demo-boost \"node --test --test-force-exit --test-concurrency=1 'tests/*.test.mjs'\"",
+    "e2e": "node scripts/splice-local.mjs && sh scripts/with-java.sh firebase emulators:exec --only auth,firestore --project demo-boost \"node e2e/social.e2e.mjs\"",
+    "deploy:rules": "node scripts/merge-rules.mjs && firebase deploy --only firestore:rules --project gopinath-apps"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.5.1",
+    "firebase-tools": "^15.40.0",
+    "playwright-core": "^1.66.1"
+  }
+}

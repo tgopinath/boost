@@ -1,0 +1,6 @@
+node_modules/
+firestore.live-backup.rules
+*.log
+shots/
+firestore-debug.log
+firestore.rules

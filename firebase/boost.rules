@@ -1,0 +1,266 @@
+    // ── BOOST (begin) — BOOST card game (tgopinath/boost): boostRooms and boost_* collections.
+    // Merged into the shared gopinath-apps rules by firebase/scripts/merge-rules.mjs. Edit only here.
+    // Functions are prefixed bst so they never clash with other apps' blocks.
+    function bstIn() { return request.auth != null; }
+    function bstMe() { return request.auth.uid; }
+    function bstDb() { return /databases/$(database)/documents; }
+    // UTC day number and Monday-based week number, both from the server clock.
+    function bstToday() { return int(math.floor(request.time.toMillis() / 86400000)); }
+    function bstWeek() { return int(math.floor((request.time.toMillis() - 345600000) / 604800000)); }
+    function bstReacts() { return ['👍', '🔥', '🎉', '👏', '😮', '💪', '🙌', '⭐']; }
+    function bstName(n) { return n is string && n.size() >= 1 && n.size() <= 16; }
+
+    // ── Online rooms. Players sign in (guest or Google); the host's browser referees.
+    match /boostRooms/{code} {
+      function room() { return get(/databases/$(database)/documents/boostRooms/$(code)).data; }
+      function isHost() { return bstIn() && room().hostUid == request.auth.uid; }
+      function isPlayer() {
+        return bstIn() && exists(/databases/$(database)/documents/boostRooms/$(code)/players/$(request.auth.uid));
+      }
+      allow get: if bstIn();
+      allow list: if false;
+      allow create: if bstIn()
+        && code.matches('^[A-HJ-NP-Z2-9]{5}$')
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.status == 'lobby';
+      allow update: if bstIn() && resource.data.hostUid == request.auth.uid
+        && request.resource.data.hostUid == resource.data.hostUid;
+      allow delete: if bstIn() && resource.data.hostUid == request.auth.uid;
+
+      match /players/{uid} {
+        allow read: if bstIn();
+        allow create, update: if bstIn() && request.auth.uid == uid
+          && room().status in ['lobby', 'over']
+          && bstName(request.resource.data.name);
+        allow delete: if bstIn() && (request.auth.uid == uid || isHost());
+      }
+      match /hands/{uid} {
+        allow read: if bstIn() && (request.auth.uid == uid || isHost());
+        allow write: if isHost();
+      }
+      match /moves/{uid} {
+        allow read: if bstIn() && (request.auth.uid == uid || isHost());
+        allow create, update: if isPlayer() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['gameId', 'round', 'pick', 'boost', 'at'])
+          && request.resource.data.boost is bool;
+        allow delete: if bstIn() && (request.auth.uid == uid || isHost());
+      }
+      match /reveal/{seat} {
+        allow read: if bstIn();
+        allow write: if isHost();
+      }
+    }
+
+    // ── Friends: people you finished an online game with. You write only your own list,
+    // and only for someone who is in the same room as you right now.
+    match /boost_friends/{uid}/list/{other} {
+      allow read, delete: if bstIn() && bstMe() == uid;
+      allow create, update: if bstIn() && bstMe() == uid && other != uid
+        && request.resource.data.keys().hasOnly(['name', 'room', 'at'])
+        && bstName(request.resource.data.name)
+        && request.resource.data.room is string && request.resource.data.room.matches('^[A-HJ-NP-Z2-9]{5}$')
+        && request.resource.data.at == request.time
+        && exists(/databases/$(database)/documents/boostRooms/$(request.resource.data.room)/players/$(uid))
+        && exists(/databases/$(database)/documents/boostRooms/$(request.resource.data.room)/players/$(other));
+    }
+
+    // ── Clubs. Up to 30 members. Only members can read a club and its member list.
+    // A join code (boost_clubCodes/{CODE}) points at the club. The club's member count moves
+    // in the same batch as the member doc (lastIn / lastOut name who), so the cap can't be dodged.
+    match /boost_clubCodes/{code} {
+      allow get: if bstIn();
+      allow list, update: if false;
+      allow create: if bstIn() && code.matches('^[A-HJ-NP-Z2-9]{6}$')
+        && request.resource.data.keys().hasOnly(['club'])
+        && getAfter(/databases/$(database)/documents/boost_clubs/$(request.resource.data.club)).data.code == code
+        && getAfter(/databases/$(database)/documents/boost_clubs/$(request.resource.data.club)).data.owner == bstMe()
+        && !exists(/databases/$(database)/documents/boost_clubs/$(request.resource.data.club));
+      allow delete: if bstIn()
+        && get(/databases/$(database)/documents/boost_clubs/$(resource.data.club)).data.owner == bstMe()
+        && !existsAfter(/databases/$(database)/documents/boost_clubs/$(resource.data.club));
+    }
+
+    match /boost_clubs/{club} {
+      function mem(u) { return /databases/$(database)/documents/boost_clubs/$(club)/members/$(u); }
+      function isMember() { return bstIn() && exists(mem(bstMe())); }
+      function emblems() { return ['🦁', '🐯', '🦊', '🐼', '🦉', '🐬', '🐙', '🌵', '🚀', '⚡', '🔥', '🌙', '⭐', '🍀', '🎲', '🎯']; }
+      function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+
+      allow get: if isMember();
+      allow list: if false;
+      allow create: if bstIn()
+        && request.resource.data.keys().hasOnly(['name', 'emblem', 'code', 'owner', 'members', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.matches('^[A-Za-z0-9][A-Za-z0-9 ]{1,19}$')
+        && request.resource.data.emblem in emblems()
+        && request.resource.data.owner == bstMe()
+        && request.resource.data.members == 1
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/boost_clubCodes/$(request.resource.data.code)).data.club == club
+        && getAfter(mem(bstMe())).data.role == 'owner';
+      allow update: if bstIn() && (
+        // Someone joins: only themselves, only while there's room.
+        (onlyChanged(['members', 'lastIn'])
+          && request.resource.data.lastIn == bstMe()
+          && request.resource.data.members == resource.data.members + 1
+          && request.resource.data.members <= 30
+          && !exists(mem(bstMe())) && existsAfter(mem(bstMe())))
+        // Someone leaves or is removed (the member rule says who may remove whom).
+        || (onlyChanged(['members', 'lastOut'])
+          && request.resource.data.members == resource.data.members - 1
+          && request.resource.data.lastOut is string
+          && exists(mem(request.resource.data.lastOut)) && !existsAfter(mem(request.resource.data.lastOut)))
+        // The owner hands the club to another member (who becomes owner; the old owner becomes admin).
+        || (onlyChanged(['owner'])
+          && resource.data.owner == bstMe()
+          && request.resource.data.owner != bstMe()
+          && getAfter(mem(request.resource.data.owner)).data.role == 'owner'
+          && getAfter(mem(bstMe())).data.role == 'admin')
+      );
+      // The last member (the owner) closes the club, with its join code and their member doc.
+      allow delete: if bstIn() && resource.data.owner == bstMe() && resource.data.members == 1
+        && !existsAfter(mem(bstMe()))
+        && !existsAfter(/databases/$(database)/documents/boost_clubCodes/$(resource.data.code));
+
+      match /members/{uid} {
+        function clubDoc() { return get(/databases/$(database)/documents/boost_clubs/$(club)).data; }
+        function clubAfter() { return getAfter(/databases/$(database)/documents/boost_clubs/$(club)).data; }
+        function myRole() { return get(mem(bstMe())).data.role; }
+        function board() { return /databases/$(database)/documents/boost_clubWeeks/$(string(bstWeek()))/clubs/$(club); }
+        function boardBefore() { return exists(board()) ? get(board()).data.pts : 0; }
+        function before() { return resource.data.wk == bstWeek() ? resource.data.pts : 0; }
+        function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+        // Weekly club points from a win: 1–40 at a time, at most one write every 15 s, and the
+        // club's weekly board entry must go up by the same amount in the same batch.
+        function pointsOk() {
+          let d = request.resource.data;
+          return d.wk == bstWeek() && d.at == request.time
+            && request.time > resource.data.at + duration.value(15, 's')
+            && d.pts - before() >= 1 && d.pts - before() <= 40
+            && getAfter(board()).data.pts == boardBefore() + (d.pts - before());
+        }
+
+        allow read: if isMember();
+        allow create: if bstIn() && bstMe() == uid
+          && request.resource.data.keys().hasOnly(['name', 'role', 'joinedAt', 'code', 'wk', 'pts', 'at', 'react'])
+          && bstName(request.resource.data.name)
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.at == request.time
+          && request.resource.data.wk == 0 && request.resource.data.pts == 0
+          && request.resource.data.react == ''
+          && (
+            // The founder, in the same batch that creates the club.
+            (request.resource.data.role == 'owner' && !exists(/databases/$(database)/documents/boost_clubs/$(club))
+              && clubAfter().owner == uid)
+            // Anyone with the join code, while the club has room (the club rule checks the cap).
+            || (request.resource.data.role == 'member' && exists(/databases/$(database)/documents/boost_clubs/$(club))
+              && request.resource.data.code == clubDoc().code
+              && clubAfter().members == clubDoc().members + 1)
+          );
+        allow update: if bstIn() && (
+          // Your own name, reaction and weekly points.
+          (bstMe() == uid && changed().hasOnly(['name', 'wk', 'pts', 'at', 'react'])
+            && bstName(request.resource.data.name)
+            && (request.resource.data.react == '' || request.resource.data.react in bstReacts())
+            && (!changed().hasAny(['wk', 'pts', 'at']) || pointsOk()))
+          // The owner makes a member an admin, or an admin a member.
+          || (bstMe() != uid && changed().hasOnly(['role']) && myRole() == 'owner'
+            && resource.data.role in ['admin', 'member'] && request.resource.data.role in ['admin', 'member'])
+          // Handing over the club: the new owner…
+          || (bstMe() != uid && changed().hasOnly(['role']) && clubDoc().owner == bstMe()
+            && request.resource.data.role == 'owner' && clubAfter().owner == uid)
+          // …and the old owner steps down to admin in the same batch.
+          || (bstMe() == uid && changed().hasOnly(['role']) && resource.data.role == 'owner'
+            && request.resource.data.role == 'admin' && clubAfter().owner != uid)
+        );
+        allow delete: if bstIn() && (
+          // Leave (the owner hands the club over first, or closes it when alone).
+          (bstMe() == uid && resource.data.role != 'owner'
+            && clubAfter().members == clubDoc().members - 1 && clubAfter().lastOut == uid)
+          // Remove someone: the owner removes anyone, an admin removes members.
+          || (bstMe() != uid && (myRole() == 'owner' || (myRole() == 'admin' && resource.data.role == 'member'))
+            && clubAfter().members == clubDoc().members - 1 && clubAfter().lastOut == uid)
+          // Closing the club.
+          || (bstMe() == uid && resource.data.role == 'owner'
+            && !existsAfter(/databases/$(database)/documents/boost_clubs/$(club)))
+        );
+      }
+    }
+
+    // ── Club ranking: one entry per club per week, readable by everyone signed in. It only
+    // moves together with a member's own weekly points (see pointsOk above).
+    match /boost_clubWeeks/{wk}/clubs/{club} {
+      function m() { return /databases/$(database)/documents/boost_clubs/$(club)/members/$(request.auth.uid); }
+      function c() { return get(/databases/$(database)/documents/boost_clubs/$(club)).data; }
+      function was() { return resource == null ? 0 : resource.data.pts; }
+      function delta() {
+        return getAfter(m()).data.pts - (get(m()).data.wk == bstWeek() ? get(m()).data.pts : 0);
+      }
+      allow read: if bstIn();
+      allow create, update: if bstIn() && wk == string(bstWeek()) && exists(m())
+        && request.resource.data.keys().hasOnly(['name', 'emblem', 'pts'])
+        && request.resource.data.name == c().name && request.resource.data.emblem == c().emblem
+        && getAfter(m()).data.wk == bstWeek() && getAfter(m()).data.at == request.time
+        && delta() >= 1 && request.resource.data.pts == was() + delta();
+      allow delete: if false;
+    }
+
+    // ── Gifts: a free daily gift of coins or a starter cosmetic, no real money.
+    // Id = {from}_{to}_{day}: one gift per person per UTC day. The sender's log
+    // (boost_giftLog/{uid}) counts today's gifts in the same batch: at most 5 a day.
+    // Only to a club-mate (both members of that club) or a friend (both played each other).
+    // Only the recipient claims it, once, within 7 days, with an optional fixed reaction.
+    function bstGiftMax() { return 5; }
+    match /boost_giftLog/{uid} {
+      function sent() { return resource != null && resource.data.day == bstToday() ? resource.data.n : 0; }
+      allow read: if bstIn() && bstMe() == uid;
+      allow create, update: if bstIn() && bstMe() == uid
+        && request.resource.data.keys().hasOnly(['day', 'n', 'last'])
+        && request.resource.data.day == bstToday()
+        && request.resource.data.n == sent() + 1
+        && request.resource.data.n <= bstGiftMax()
+        && request.resource.data.last is string
+        && !exists(/databases/$(database)/documents/boost_gifts/$(request.resource.data.last))
+        && getAfter(/databases/$(database)/documents/boost_gifts/$(request.resource.data.last)).data.from == uid;
+      allow delete: if false;
+    }
+    match /boost_gifts/{gift} {
+      function g() { return request.resource.data; }
+      function giftItems() { return ['back-ember', 'back-lagoon', 'table-emerald', 'frame-silver']; }
+      function contentOk() {
+        return (g().kind == 'coins' && g().amount == 25 && !('item' in g()))
+          || (g().kind == 'item' && g().item in giftItems() && !('amount' in g()));
+      }
+      function clubMates() {
+        return g().via == 'club' && g().club is string
+          && exists(/databases/$(database)/documents/boost_clubs/$(g().club)/members/$(g().from))
+          && exists(/databases/$(database)/documents/boost_clubs/$(g().club)/members/$(g().to));
+      }
+      function friends() {
+        return g().via == 'friend' && !('club' in g())
+          && exists(/databases/$(database)/documents/boost_friends/$(g().from)/list/$(g().to))
+          && exists(/databases/$(database)/documents/boost_friends/$(g().to)/list/$(g().from));
+      }
+      allow read: if bstIn() && (resource.data.from == bstMe() || resource.data.to == bstMe());
+      allow create: if bstIn()
+        && g().keys().hasAll(['from', 'to', 'fromName', 'day', 'kind', 'via', 'sentAt', 'claimed'])
+        && g().keys().hasOnly(['from', 'to', 'fromName', 'day', 'kind', 'amount', 'item', 'via', 'club', 'sentAt', 'claimed'])
+        && g().from == bstMe() && g().to is string && g().to != bstMe()
+        && bstName(g().fromName)
+        && g().day == bstToday()
+        && gift == g().from + '_' + g().to + '_' + string(g().day)
+        && g().sentAt == request.time
+        && g().claimed == false
+        && contentOk()
+        && (clubMates() || friends())
+        && getAfter(/databases/$(database)/documents/boost_giftLog/$(bstMe())).data.last == gift
+        && getAfter(/databases/$(database)/documents/boost_giftLog/$(bstMe())).data.day == bstToday();
+      allow update: if bstIn() && resource.data.to == bstMe()
+        && resource.data.claimed == false
+        && resource.data.day >= bstToday() - 7
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed', 'claimedAt', 'thanks'])
+        && request.resource.data.claimed == true
+        && request.resource.data.claimedAt == request.time
+        && (!('thanks' in request.resource.data) || request.resource.data.thanks in bstReacts());
+      allow delete: if bstIn() && resource.data.to == bstMe() && resource.data.claimed == true;
+    }
+    // ── BOOST (end)

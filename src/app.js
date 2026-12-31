@@ -31,6 +31,11 @@ import { dailyConfig, utcDay, shareText } from './daily.js';
 import { esc, initial, shuffle } from './util.js';
 import { btDailyWin, btLocalResult, btTrophy } from './baniantree.js';
 import { ranksScreen } from './ui/ranks.js';
+import { signinScreen } from './ui/signin.js';
+import { clubsScreen } from './ui/clubs.js';
+import { giftsScreen } from './ui/gifts.js';
+import { loginChoice } from './account.js';
+import { giftInbox, myClubRef } from './social.js';
 
 const MAX_PLAYERS = 8;
 const MIN_PLAYERS = 2;
@@ -69,6 +74,9 @@ export function boot(el) {
     history.replaceState(null, '', `${location.pathname}${qs ? `?${qs}` : ''}`);
     return joinFlow(code);
   }
+  // First visit on BOOST's own site or in the app: guest or Google. Inside the games site
+  // (an iframe) the site's account already covers it.
+  if (!loginChoice() && window.parent === window) return signinScreen(screen(), { onDone: home });
   home();
 }
 
@@ -131,6 +139,10 @@ function home() {
           <button class="btn btn-ghost" data-act="rules">How to play</button>
         </div>
         <button class="btn btn-ghost block" data-act="ranks">🏆 Leaderboards</button>
+        <div class="home-row">
+          <button class="btn btn-ghost" data-act="clubs">👥 ${myClubRef() ? esc(myClubRef().name) : 'Clubs'}</button>
+          <button class="btn btn-ghost" data-act="gifts">🎁 Gifts <span class="count gift-count" id="gift-count" hidden></span></button>
+        </div>
       </div>
     </main>
   </div>`;
@@ -150,8 +162,20 @@ function home() {
     else if (act === 'decks') openBuilder(screen(), { onBack: home });
     else if (act === 'rules') openModal({ title: 'How to play', body: HOW_TO_PLAY });
     else if (act === 'ranks') ranksScreen(screen(), { onBack: home });
+    else if (act === 'clubs') openClubs();
+    else if (act === 'gifts') openGifts();
   };
+  // Gifts waiting for you: a badge on the Gifts button (only once signed in; never blocks home).
+  if (loginChoice() && navigator.onLine !== false) {
+    giftInbox().then((g) => {
+      const b = el.querySelector('#gift-count');
+      if (b && g.length) { b.textContent = g.length; b.hidden = false; b.closest('button').setAttribute('aria-label', `Gifts, ${g.length} waiting`); }
+    }).catch(() => {});
+  }
 }
+
+function openClubs() { clubsScreen(screen(), { onBack: home, onGifts: openGifts }); }
+function openGifts() { giftsScreen(screen(), { onBack: home, onClubs: openClubs }); }
 
 function levelTrophies(level) {
   if (level >= 5) btTrophy('level-5', 'Level 5', '⭐');

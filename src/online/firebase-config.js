@@ -1,6 +1,6 @@
 // Web config for the shared "gopinath-apps" Firebase project (same one Kolam uses).
-// These values are public by design. What protects room data is firestore.rules in this repo,
-// which must be merged into the project's rules (see README → Online rooms).
+// These values are public by design. What protects the data is firebase/boost.rules in this repo,
+// merged into the project's shared rules by firebase/scripts/merge-rules.mjs (see README → Clubs and gifts → Rules).
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyAAfa2HyBS5G2Jduael4xCK-Dx2QNncWms',
   authDomain: 'gopinath-apps.firebaseapp.com',

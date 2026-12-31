@@ -3,3 +3,4 @@ node_modules/
 .vercel/
 .vercel
 .env*
+firebase/firestore.live-snapshot.local.rules

@@ -5,9 +5,9 @@ import { btAccount } from '../baniantree.js';
 import { load } from '../storage.js';
 import { esc } from '../util.js';
 import { scoreboardHTML } from './table-view.js';
-import { coinIcon } from './extras.js';
-
-const SITE = 'https://games.baniantreee.com/games/boost';
+import { coinIcon, toast } from './extras.js';
+import { startAccount, getAccount, signOutAccount, loginChoice } from '../account.js';
+import { googleButton, runGoogle } from './signin.js';
 
 export function profileScreen(el, { onBack, onShop }) {
   const p = getProgress();
@@ -52,7 +52,8 @@ export function profileScreen(el, { onBack, onShop }) {
       </section>
       <section class="panel">
         <h2>Account</h2>
-        <p class="hint" id="account-line">Checking…</p>
+        <p class="hint" id="account-line" role="status">Checking…</p>
+        <div class="account-actions" id="account-actions"></div>
       </section>
       <section class="panel">
         <h2>Trophies <span class="count">${trophies.length}</span></h2>
@@ -62,18 +63,48 @@ export function profileScreen(el, { onBack, onShop }) {
       ${rows.length ? scoreboardHTML(rows, { title: 'Top players on this device' }) : ''}
     </main>
   </div>`;
-  el.onclick = (e) => {
-    if (e.target.closest('[data-act="back"]')) onBack();
-    else if (e.target.closest('[data-act="shop"]')) onShop?.();
+  el.onclick = async (e) => {
+    const t = e.target.closest('[data-act]');
+    if (!t || t.disabled) return;
+    if (t.dataset.act === 'back') onBack();
+    else if (t.dataset.act === 'shop') onShop?.();
+    else if (t.dataset.act === 'google') {
+      const r = await runGoogle(t, el.querySelector('#account-line'));
+      if (r === 'linked' || r === 'switched') setTimeout(() => el.isConnected && profileScreen(el, { onBack, onShop }), 900);
+    } else if (t.dataset.act === 'signout') {
+      t.disabled = true;
+      try { await signOutAccount(); toast('Signed out. You are playing as a guest.'); } catch { toast('No connection. Try again.'); }
+      if (el.isConnected) profileScreen(el, { onBack, onShop });
+    }
   };
-  btAccount().then((a) => {
+  const ownAccount = () => {
+    const line = el.querySelector('#account-line');
+    const acts = el.querySelector('#account-actions');
+    if (!line) return;
+    const a = getAccount();
+    if (!a.uid) {
+      line.textContent = 'Offline: progress is kept on this device and syncs when you are back online.';
+      acts.innerHTML = '';
+    } else if (!a.guest) {
+      line.innerHTML = `Signed in with Google as <b>${esc(a.name || a.email || 'you')}</b>. Your level, coins, items and club are saved to your Baniantree account${a.syncing ? ' (saving…)' : ''}.`;
+      acts.innerHTML = '<button type="button" class="btn btn-small" data-act="signout">Sign out</button>';
+    } else {
+      line.innerHTML = 'Playing as a guest. Progress is kept on this device. Sign in with Google to keep it on every device; nothing is lost.';
+      acts.innerHTML = googleButton('Sign in with Google');
+    }
+  };
+  btAccount().then(async (a) => {
     const line = el.querySelector('#account-line');
     if (!line) return;
-    if (a?.embedded) {
-      const name = a.player?.name || a.player?.displayName || '';
-      line.innerHTML = `${name ? `Signed in as <b>${esc(name)}</b>. ` : ''}Your trophies, best score and progress are saved to your Baniantree account.`;
-    } else {
-      line.innerHTML = `Playing as a guest. Progress is kept on this device. Play on <a href="${SITE}" target="_blank" rel="noopener">games.baniantreee.com</a> to keep it in your Baniantree account.`;
+    // On BOOST's own site and in the apps: guest or Google (src/account.js).
+    if (!a?.embedded) {
+      if (!loginChoice()) { line.textContent = 'Playing as a guest on this device.'; el.querySelector('#account-actions').innerHTML = googleButton('Sign in with Google'); return; }
+      await startAccount();
+      if (el.isConnected) ownAccount();
+      return;
     }
+    // Inside the games site, its account keeps the progress.
+    const name = a.player?.name || a.player?.displayName || '';
+    line.innerHTML = `${name ? `Signed in as <b>${esc(name)}</b>. ` : ''}Your trophies, best score and progress are saved to your Baniantree account.`;
   });
 }

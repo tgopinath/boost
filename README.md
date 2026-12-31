@@ -14,7 +14,12 @@ python3 -m http.server 5317
 npx eslint@9 .                      # lint (eslint.config.mjs has no imports, nothing to install)
 node --test 'tests/*.test.mjs'      # engine, rules, tournaments, XP, coins and shop, daily challenge, room host
 node tools/e2e.mjs                  # headless Chrome: bots, house rules, teams, series, knockout, daily, mock online rooms
+cd firebase && npm install          # once: emulators, rules tests and the clubs/gifts e2e (the game itself needs none of it)
+npm run test:rules                  # Firestore rules + clubs, gifts, friends and guest → Google upgrade, on the emulators
+npm run e2e                         # headless Chrome on the emulators: two guests join a club, one gifts, the other claims
 ```
+
+The emulator scripts need Java 21+ (`firebase/scripts/with-java.sh` uses `~/.local/jdk-21` when it's there) and use the demo project `demo-boost`, so they never reach real Firebase.
 
 `tools/e2e.mjs` needs the server above running, Google Chrome and `playwright-core` (install it anywhere and point `NODE_PATH` at it).
 
@@ -61,7 +66,7 @@ The bracket logic is `src/engine/tournament.js` (no nested arrays, so it fits in
 - **Daily login bonus**: 20 XP on day one, +10 a day up to 80 XP for a 7-day streak.
 - **Profile** (tap the level chip): level, streaks, trophies, the top players on this device and your account status.
 
-Progress is kept on the device. There are no ads.
+Progress is kept on the device and, once you've picked guest or Google, in your account too (see Guest or account). There are no ads.
 
 ## Coins and the shop
 
@@ -80,6 +85,53 @@ Coins are earned in play and spent on looks. There's no real money anywhere (`sr
 The shop (tap the coin chip on home, the Shop button on a result or on the profile) sells card backs, table felts and avatar frames at 50, 120, 200, 350 and 500 coins. Each slot has a free default. A new player has 54 coins after the login bonus and three games with one win (the coins test checks this), so the first buy comes early; the 500-coin pieces take a few weeks of casual play. What you wear is set as classes on `<body>` (`back-*`, `table-*`, `frame-*`), so the table, previews and your level badge pick it up through CSS variables.
 
 The wallet is `{ earned, spent, owned, equip }` inside the progress save. The balance is `earned − spent` and never goes below 0. Copies merge by max on `earned` and `spent`, owned items are joined and `spent` is at least what they cost, so a purchase on one device is never refunded by an older copy.
+
+## Guest or account
+
+On BOOST's own site and in the Android/iOS apps, the first screen asks how to play (`src/ui/signin.js`, `src/account.js`):
+
+- **Continue as guest.** Firebase anonymous sign-in. Progress stays on the device and is also saved under the guest id, so clubs, gifts and friends work at once.
+- **Sign in with Google**, the shared Baniantree account (Firebase project `gopinath-apps`, the same one games.baniantreee.com and 2048 Universe use). A guest is *linked* to Google, so the id stays the same and nothing moves. If that Google account already plays BOOST, we switch to it and merge this device's progress in by max (nothing earned is lost, nothing counts twice), and the club seat moves along.
+- Progress (XP, coins, items, dailies, counters and your club) syncs to `bt_players/{uid}.games.boost.save`: the same slot the games site fills through the SDK, so it follows the player between the site, the apps and games.baniantreee.com. The doc keeps every other game's data.
+- Web uses the Google popup. The apps use the native Google picker through `@capacitor-firebase/authentication` (Google blocks sign-in inside a WebView); until the app has that plugin, the button says to update the app and guest play carries on.
+- Inside the games site (an iframe) the site's own account covers progress, so the choice screen is skipped. You can sign in or out later from **Profile → Account**.
+
+## Clubs and gifts
+
+Home → **Clubs** (`src/ui/clubs.js`, `src/social.js`):
+
+- **Create** a club (name of 2–20 letters, numbers and spaces, and an emblem) or **join with its 6-letter code**. Up to 30 members, one club at a time.
+- **Roles:** the owner makes members admins (and back), hands the club over, and removes anyone; admins remove members. The owner hands over before leaving, or closes the club when alone.
+- **Weekly points:** every BOOST a member wins adds 10 points (20 online) to them and to the club's total for the week (Monday to Sunday, UTC). Points wait on the device and go out 15 s apart, so nothing is lost offline. **Club ranking** shows this week's clubs, highest first.
+- **Reactions only, no chat:** each member can show one of 👍 🔥 🎉 👏 😮 💪 🙌 ⭐ next to their name, and say thanks for a gift the same way.
+
+Home → **Gifts** (`src/ui/gifts.js`): a **free daily gift** (25 coins, or one of the 50-coin starter looks) to a club-mate or to a **friend you played online** (both of you finished a game in the same room). One gift per person per day, at most 5 a day, nothing comes out of your own wallet and there is no real money. The recipient **claims** it from the inbox (a badge on home shows how many are waiting) within 7 days. Gifted looks are yours to wear but never count as coins spent; an item you already have pays 10 coins instead.
+
+### Data (Firestore, `gopinath-apps`)
+
+| Path | What |
+|---|---|
+| `boost_clubCodes/{CODE}` | `{ club }`: the join code points at the club |
+| `boost_clubs/{club}` | `{ name, emblem, code, owner, members, lastIn, lastOut, createdAt }`: members only |
+| `boost_clubs/{club}/members/{uid}` | `{ name, role, joinedAt, code, wk, pts, at, react }`: members only |
+| `boost_clubWeeks/{week}/clubs/{club}` | `{ name, emblem, pts }`: the weekly ranking, everyone signed in |
+| `boost_friends/{uid}/list/{other}` | `{ name, room, at }`: only you |
+| `boost_gifts/{from}_{to}_{day}` | `{ from, to, fromName, day, kind, amount or item, via, club?, sentAt, claimed, claimedAt?, thanks? }`: sender and recipient |
+| `boost_giftLog/{uid}` | `{ day, n, last }`: gifts you sent today |
+
+`day` is UTC days since 1970 and `week` Monday-based weeks, both checked against the server clock.
+
+### Rules
+
+The rules live in `firebase/boost.rules`, one block between `// ── BOOST (begin)` and `// ── BOOST (end)` (online rooms included). The shared project's rules hold other apps' blocks too, so never paste a whole file over them:
+
+```bash
+cd firebase
+npm run rules:merge     # reads the LIVE rules, replaces only the BOOST block, writes firestore.rules (+ a backup)
+npm run deploy:rules    # the same, then firebase deploy --only firestore:rules --project gopinath-apps
+```
+
+What they enforce: only members read a club and its members; the member count moves in the same batch as a member doc, so the 30 cap holds; members can't give themselves roles; weekly points go up 1–40 at a time, at most every 15 s, and only together with the club's ranking entry; a gift is created only by its sender, today, for a member of a club you're both in or a friend who played you (both sides recorded, each in the same room), with fixed content, at most once per person and 5 a day; only the recipient claims it, once, within 7 days, with an optional fixed reaction. Tests run against `firebase/firestore.live-snapshot.local.rules` (a git-ignored copy of the live shared rules, which hold other apps' rules and so are not kept in this public repo) or, on a fresh clone, against the small stand-in `firebase/shared-skeleton.rules`.
 
 ## Baniantree account
 
@@ -164,12 +216,12 @@ The host taps **Host online room**, shares the 5-letter code or invite link (`?r
 - **The host's browser is the referee.** `src/online/host.js` keeps the seats, runs the same `BoostGame` engine and the bots, deals each human their hand, and accepts the first valid BOOST call. Everyone, the host included, plays through `src/ui/online.js`.
 - **Hands are private.** Each player can read only their own hand. All hands are made public only after someone wins.
 - **Fallbacks.** A human who doesn't pick within 45 seconds gets a pick made for them, so a dropped phone can't freeze the table. Players see "Host offline" if the host's heartbeat stops. Closing the room deletes its data.
-- **Storage** is Firestore in the shared `gopinath-apps` Firebase project, with anonymous sign-in. The layout is in `src/online/rooms.js`.
+- **Storage** is Firestore in the shared `gopinath-apps` Firebase project, signed in as a guest or with Google. The layout is in `src/online/rooms.js`.
 
-### Switching it on (one time, in the Firebase console for `gopinath-apps`)
+### Switching it on (one time, for `gopinath-apps`)
 
-1. **Authentication → Sign-in method → Anonymous → Enable.**
-2. **Firestore → Rules:** replace the rules with [`firestore.rules`](firestore.rules) and publish. That file keeps Kolam's existing `users/{uid}` rule and adds the `boostRooms` rules. If the console's current rules have anything else in them, keep it.
+1. **Authentication → Sign-in method:** Anonymous and Google on, and the site's domain under **Settings → Authorized domains**.
+2. **Firestore rules:** `cd firebase && npm run deploy:rules` (merges only the BOOST block into the live rules; see Clubs and gifts → Rules).
 
 Until both are done, hosting shows "Online rooms are not switched on yet".
 
