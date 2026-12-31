@@ -1,7 +1,7 @@
 // First-run choice: Continue as guest, or Sign in with Google (the shared Baniantree account).
 // Also used from the profile ("Sign in to save progress"). See src/account.js.
 
-import { continueAsGuest, signInWithGoogle, getAccount, startAccount } from '../account.js';
+import { autoSignIn, continueAsGuest, signInWithGoogle, getAccount, startAccount } from '../account.js';
 import { esc } from '../util.js';
 
 /** Google's "G" mark, drawn inline so it works offline. */
@@ -56,6 +56,9 @@ export function signinScreen(el, { onDone }) {
     </main>
   </div>`;
   const msg = el.querySelector('#signin-msg');
+  autoSignIn().then((r) => {
+    if ((r === 'linked' || r === 'switched' || r === 'already') && el.isConnected) { startAccount(); onDone(); }
+  });
   el.onclick = async (e) => {
     const t = e.target.closest('[data-act]');
     if (!t || t.disabled) return;

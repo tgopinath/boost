@@ -145,6 +145,25 @@ const switchHooks = [];
 /** { before(oldUid), after(newUid) }: called around a switch to a Google account that already exists. */
 export function onAccountSwitch(h) { switchHooks.push(h); }
 
+/** The Android app's own sign-in (android-wrappers/shared/signin): silent for returning players. */
+const GOOGLE_CLIENT_ID = '649205795156-up7svm7qan80v0ddbi079205287oj6dc.apps.googleusercontent.com';
+const shellAuth = () => { try { return window.Capacitor?.isNativePlatform?.() ? window.Capacitor.Plugins?.BaniantreeSignIn : null; } catch { return null; } };
+
+/**
+ * Android app, nobody chosen yet: sign in without being asked. Someone who used Google here before (also before a
+ * reinstall) needs no tap; a new player sees Google's one-tap sheet once. Returns like signInWithGoogle, or null.
+ */
+export async function autoSignIn() {
+  const plug = shellAuth();
+  if (!plug || loginChoice()) return null;
+  try {
+    const { idToken } = await plug.signIn({ clientId: GOOGLE_CLIENT_ID, auto: true });
+    if (!idToken || loginChoice()) return null; // closed, or already playing as a guest
+    const { A } = await firebase();
+    return await signInWithGoogle({ credential: A.GoogleAuthProvider.credential(idToken) });
+  } catch { return null; }
+}
+
 function nativeAuth() {
   try {
     const C = window.Capacitor;
@@ -155,6 +174,12 @@ function nativeAuth() {
 
 /** A Google credential from the app's native picker, or null on the web (popup instead). */
 async function nativeCredential(A) {
+  const shell = shellAuth();
+  if (shell) {
+    const { idToken } = await shell.signIn({ clientId: GOOGLE_CLIENT_ID });
+    if (!idToken) { const e = new Error('cancelled'); e.code = 'auth/cancelled-popup-request'; throw e; }
+    return A.GoogleAuthProvider.credential(idToken);
+  }
   const plug = nativeAuth();
   if (!plug) return null;
   if (plug === 'missing') { const e = new Error('Google sign-in needs the latest version of the app.'); e.code = 'boost/native-missing'; throw e; }
@@ -226,6 +251,7 @@ async function switchTo(h, cred) {
 /** Sign out of Google. A fresh guest starts; this device keeps its progress. */
 export async function signOutAccount() {
   const { auth, A } = await firebase();
+  try { await shellAuth()?.signOut(); } catch { /* ignore */ }
   const plug = nativeAuth();
   if (plug && plug !== 'missing') { try { await plug.signOut(); } catch { /* ignore */ } }
   await A.signOut(auth);
